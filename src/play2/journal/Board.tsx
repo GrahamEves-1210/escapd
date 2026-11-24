@@ -12,6 +12,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withSpri
 import { useFeedback } from "@/game/feedback";
 import { Pin, Star } from "./Doodles";
 import { JournalCard, lookOf, type CardLike } from "./JournalCard";
+import { FoundPrints } from "./PrintCard";
 import type { HandType, JournalPalette } from "./palette";
 import { rand } from "./palette";
 import { RedString, type Point } from "./RedString";
@@ -139,6 +140,8 @@ export function Board({ cards, strings, fresh, palette: p, hand, reduced, startA
   const byId = new Map(cards.map((c, i) => [c.id, { card: c, index: i }]));
   let twangIndex = 0;
   return (
+    // (A print among them is set beside the others when it's pressed: journal/PrintCard.)
+    <FoundPrints.Provider value={cards}>
     <View style={styles.cards}>
       {cards.map((c, i) => {
         const isNew = i >= firstNew;
@@ -186,6 +189,7 @@ export function Board({ cards, strings, fresh, palette: p, hand, reduced, startA
         return <PushPin key={`pin-${c.id}`} color={p.pins[pin.lead % 3]} x={at.x} y={box.y + at.y} delay={i >= firstNew ? dropDelay(i) + DROP_LAND * 0.8 : 0} reduced={reduced} />;
       })}
     </View>
+    </FoundPrints.Provider>
   );
 }
 

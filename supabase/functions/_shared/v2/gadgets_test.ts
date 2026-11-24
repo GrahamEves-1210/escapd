@@ -30,6 +30,9 @@ function used(r: Ok): Gadget[] {
   if (def.cards.some((c) => c.reveal === "tune")) out.add("tune");
   if (def.cards.some((c) => c.reveal === "ribbon")) out.add("ribbon");
   if (def.items.some((i) => i.archetype === "Balance")) out.add("balance");
+  if (def.cards.some((c) => c.reveal === "dust")) out.add("prints");
+  if (def.cards.some((c) => c.reveal === "signal")) out.add("signal");
+  if (def.items.some((i) => i.archetype === "Torn")) out.add("torn");
   return [...out];
 }
 

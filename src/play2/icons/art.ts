@@ -15,7 +15,9 @@ export type IconName =
   | "map" | "scroll" | "ring" | "book" | "coin" | "matchbook" | "wheel" | "box" | "bottle" | "watch"
   | "pencil" | "lens" | "notepad" | "printed" | "foldIn"
   // The gadgets' things (items_gadgets.py).
-  | "soap" | "wax" | "balance" | "weight" | "musicBox" | "ribbon";
+  | "soap" | "wax" | "balance" | "weight" | "musicBox" | "ribbon"
+  // The fingerprint brush and its jar of powder (props/prints_brush.py).
+  | "brush";
 
 export const ART: Record<IconName, number> = {
   key: require("../../../assets/items/key.png"),
@@ -53,4 +55,5 @@ export const ART: Record<IconName, number> = {
   weight: require("../../../assets/items/weight.png"),
   musicBox: require("../../../assets/items/music-box.png"),
   ribbon: require("../../../assets/items/ribbon.png"),
+  brush: require("../../../assets/items/brush.png"),
 };

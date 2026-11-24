@@ -33,6 +33,7 @@ import { tapTrace, UvTrace, type StageTrace } from "./UvTrace";
 import { Ambient, CarLight } from "./fx/Ambient";
 import { Burst } from "./fx/Burst";
 import type { BurstEvent } from "./fx/useCelebrate";
+import { SignalGlow, SignalPunch, SignalShake, type StageSignal } from "./signal/SignalFx";
 
 export interface StageObject {
   id: string;
@@ -84,6 +85,8 @@ export interface StageProps {
   onPage: (dir: 1 | -1) => void;
   /** The photo is loaded and drawn in its frame (a turn's light catches on it then: transitions/TurnLights). */
   onReady?: () => void;
+  /** The room's signal, when its source is on this photo and going: drawn over the source (signal/SignalFx). */
+  signal?: StageSignal | null;
   accessibilityLabel: string;
 }
 
@@ -100,7 +103,7 @@ export function hitTest(objects: readonly StageObject[], x: number, y: number): 
 
 export function Stage({
   source, cacheKey, genre, objects, overlays, patch, glints, assist, onLook, onPage, accessibilityLabel,
-  uv = false, marks = [], traces = [], onTrace, onHover, onFrame, focus = null, beam, enter = 0, burst = null, onReady,
+  uv = false, marks = [], traces = [], onTrace, onHover, onFrame, focus = null, beam, enter = 0, burst = null, onReady, signal = null,
 }: StageProps) {
   const theme = useModeTheme();
   const { reducedMotion } = useTheme();
@@ -291,6 +294,8 @@ export function Stage({
                 style={{ position: "absolute", left: patch.rect.x * W, top: patch.rect.y * H, width: patch.rect.w * W, height: patch.rect.h * H }}
               />
             ) : null}
+            {/* A knocking frame: its patch of the photo swings on its nail. */}
+            {signal?.variant === "frame" ? <SignalShake signal={signal} source={source} cacheKey={cacheKey} w={W} h={H} /> : null}
             <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
               {/* Marks the room has gained, drawn on the photo under the dark. */}
               {overlays.map((o) => (
@@ -302,6 +307,8 @@ export function Stage({
                 <Beam tx={tx} ty={ty} w={W} h={H} r={R} uv={uv} />
                 {/* Crime scene: now and then a passing car's light slides across the room. */}
                 {!reducedMotion && genre === "crime_scene" ? <CarLight w={W} h={H} /> : null}
+                {/* The room's signal: a flickering lamp's or a flaring candle's light. */}
+                {signal ? <SignalPunch signal={signal} w={W} h={H} /> : null}
                 {lamps.map((l) => {
                   const cx = (l.box.x + l.box.w / 2) * W;
                   const cy = (l.box.y + l.box.h / 2) * H;
@@ -315,6 +322,7 @@ export function Stage({
               </Group>
               {/* The light itself: a faint warm cast in the torch's pool, or the UV flashlight's violet. */}
               <Beam tx={tx} ty={ty} w={W} h={H} r={R} uv={uv} tint />
+              {signal ? <SignalGlow signal={signal} genre={genre} w={W} h={H} reduced={reducedMotion} /> : null}
               {/* The room's own life: dust in the beam, a moth (noir), a wisp (paranormal). */}
               {reducedMotion ? null : <Ambient genre={genre} tx={tx} ty={ty} w={W} h={H} r={R} uv={uv} />}
               {/* Glints: sparkles round each object, catching the beam. */}

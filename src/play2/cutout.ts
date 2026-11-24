@@ -69,6 +69,13 @@ export function cropRect(kind: BakeKind, box: Rect, photoAspect: number): Rect {
   return { x, y, w: Math.min(w, 1 - x), h: Math.min(h, 1 - y) };
 }
 
+/** The box to bake as a snapshot so the print shows `frame` (photo fractions): the frame drawn in by the snapshot's pad. */
+export function snapshotBoxFor(frame: Rect): Rect {
+  const k = 1 + 2 * SNAP_PAD;
+  const w = frame.w / k, h = frame.h / k;
+  return { x: frame.x + (frame.w - w) / 2, y: frame.y + (frame.h - h) / 2, w, h };
+}
+
 /** Sepia, faded: one luma, toned warm, blacks lifted and whites held down, as an old print goes. */
 const SEPIA = (() => {
   const L = [0.2126, 0.7152, 0.0722];

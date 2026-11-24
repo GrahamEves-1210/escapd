@@ -30,6 +30,7 @@ import {
   type Rule, type SlotKind, type SlotValue, type StepDef, type Trigger,
 } from "./types.ts";
 import { BRIEF_MAX } from "./validate.ts";
+import { TORN_WORD } from "./puzzles/torn.ts";
 
 export const AUTHOR_OUTPUT_TOKENS = 8_000;
 export const AUTHOR_THINKING_BUDGET = 1_024;
@@ -190,6 +191,7 @@ Show, never tell. This is the rule players have been angriest about when it was 
 - A card is a thing in the world with facts on it. It never interprets ("which means"), concludes ("this rules out", "so it can't be"), compares for the player ("too small for the prints", "the same hand as") or instructs ("use it on", "hold it to", "for the clock"). An object may carry an instruction only if it would be printed or written on the object itself (a caption on a puzzle page, small print on a novelty card): keep those and add none.
 - A card whose original is only a line of writing (something that came to light under a lamp, in a mirror, under pencil, through a lens, on a wall under UV) stays only that line. Add nothing around it.
 - Never describe a UV trace's meaning anywhere. In a crime scene a document may state what a suspect wears, their fingerprint pattern or their handwriting; the player sets it against the trace the game draws. Keep those describing words exactly ("ladies' fours", "ridged soles", "whorls on every finger", "leans hard to the left") and never write that they match or differ.
+- A fingerprint is drawn by the game, never written: a print lifted with the brush, and the prints on file (ten-print cards, a calling card or a coaster with a name and a print on it). Never describe one, never say whose it is, that two match or that they differ; a print card keeps its text exactly (the name on it, and its placeholders).
 - Hints are the one place for the connection and the action, because the player asked.
 
 Placeholders, and why the rules around them exist. {{name}} stands for an answer (a time, a page, digits of the door's code, a suspect's name, an offering). The game fills it in when the card is shown; you never see the value, so you can't give it away. Code checks every field you write and quietly throws away any that breaks a rule, keeping the plain text that was there before, so a broken field just makes the room duller.
@@ -216,7 +218,7 @@ What to write:
 - ending: pays off this room's threads by name (the torn note, the stopped clock, the wax on the floor), in the reply's voice.
 - objects: the player's real objects, as they would call them, from what the photo shows ("Brass wall clock", "Green armchair", "Stack of paperbacks"). Keep each recognisable as itself and never guess at what you can't see. Objects marked [UV trace] are marks seen only under the UV flashlight (prints, a stain, footprints, writing), drawn by the game as the brief describes them: name them plainly for what they are ("Fingerprints", "Wine stain"), never for what they mean.
 - Every name is plain and concrete: what the thing is ("Hotel key card", "Train ticket"), never a category ("Personal effect", "Item of interest").
-- items: small fictional things that exist only in the game. Name them for what they are, consistent with the cards.
+- items: small fictional things that exist only in the game. Name them for what they are, consistent with the cards. The pieces of a torn photograph (marked [torn piece]) are drawn by the game, torn edges and all: name each as a piece of the same photograph or snapshot (keep that word), never what is on it; the whole print, taped back together, is named the same way.
 - cards: what the player reads when they find something: only the words literally written, printed, stamped or engraved on the thing, never a description of it. The title names what it is (a parking ticket, a pencilled note); the game draws it, so never write what it looks like, smells like or where it lies ("crumpled", "face down", "on the back, in pencil", "lipstick on one corner"). A printed line (a hotel's name on its bill) goes in capitals on its own line; a signature or an initial may tie it to the story. Don't say where it was found: the player just found it there. Keep the original's facts: in a crime scene every fact on a card does work, read against the time of death. Paranormal cards describe each offering only through its placeholder: never name the object it stands for.
 - Crime-scene cards never write "ruled out", "eliminated", "innocent", "cleared" or any conclusion: the player draws it.
 - steps: a short title and three hints, a ladder for a player who is stuck. Rung one: a nudge with a reason from the story, pointing at a part of the room or a real object by its name, without the action ("Vic never hid two things in one place. Try the bed."). Rung two: the connection, naming the object and the clue that feeds it ("The time on the parking ticket is the one the clock is waiting for"), still without the answer. Rung three: the exact action, keeping the original's action words (Lift, Tilt, Pull out, Take, Drop, Tap, Switch to the UV flashlight and hold the beam on, Enter, Set) and its placeholders. Call every object by the name you gave it in objects. Each hint keeps exactly the placeholders of the same original hint: rungs one and two usually have none, so they never state a value in words either.
@@ -246,6 +248,7 @@ const KIND_SHAPE: Record<SlotKind, string> = {
   symbols: "a row of symbols",
   cipher: "a scrambled word, letters that spell nothing until decoded",
   phone: "a telephone number, shown in figures",
+  print: "a fingerprint the game draws (a lifted print, or one on file): never written in words",
   option: "the name of an option",
   object: "a short phrase that points at one of the room's objects without naming it (like \"where the … are kept\"); it reads as a noun phrase",
   code: "a code",
@@ -492,8 +495,11 @@ const MOTIF_REASONS: Partial<Record<string, string>> = {
   contain: "something hidden where it is found: say who put it there and why there",
   tune_reveal: "someone pinned a lock's order into a music box, where it passes for a tune: say whose box it was",
   ribbon_reveal: "a line was typed and the page taken away, but the ribbon kept it: say who typed it",
+  torn_reveal: "a photograph torn up and its pieces hidden apart, so its back reads only whole: say whose photograph it was, who tore it and why, and who marked it in ink",
   weigh: "three weights that look alike and are not, and a balance to tell them apart: say whose trade they belonged to",
+  signal_reveal: "a lamp, a candle or a picture on the wall that, once set going, pulses a lock's code for someone to count: say who arranged it and for whom (never what it shows: the game draws the pulses on the photo)",
   contain_lock: "someone locked a thing away and kept its code somewhere they could find it again: the card with the code is theirs",
+  dust: "someone handled a thing and left their fingers on it; prints of three people are on file (whose cards, why they were taken): say who touched it and why, never who it was",
   split: "a note torn in two and the halves hidden apart, so that one find is never enough",
   set_state: "a mechanism (a stopped clock, a dial) that gives something up when set to a value that mattered to someone: the card that holds the value says why it mattered (an appointment, a train, a broadcast)",
   cross_reference: "a page reference written down by someone who meant to find that page again; what is folded in at that page is what they kept there",
@@ -514,6 +520,7 @@ export function authorBrief(def: RoomDefinitionV2, secret: RoomSecretV2): string
     : def.finale.kind === "accusation" ? "it opens on the right accusation: one suspect, one motive, one method" : `it opens on a ritual of ${def.finale.length} offerings made in order`;
   const objectLine = (o: ObjectDef) =>
     `${o.id} = ${o.label}${o.archetype ? ` [${o.archetype}${o.variant ? `/${o.variant}` : ""}]` : ""}${o.exit ? " [the way out]" : ""}` +
+    (o.archetype === "Signal" ? " [once set going it pulses a code the game draws on the photo for the player to count: never describe, count or hint at the pulses on any card]" : "") +
     (o.trace ? ` [UV trace: ${[o.trace.kind, traceLook(o), traceWhere(o, label)].filter(Boolean).join(", ")}; drawn by the game, never described on a card]` : ` (${placeOf(o)})`);
   const stepLines = secret.steps.map((s) => {
     const where = s.object ? ` at the ${label.get(s.object) ?? s.object}` : "";
@@ -522,11 +529,11 @@ export function authorBrief(def: RoomDefinitionV2, secret: RoomSecretV2): string
   return [
     `Mode: ${def.mode}. The way out: the ${label.get(def.finale.object) ?? "door"}${exit ? ` (${placeOf(exit)})` : ""}; ${way}.`,
     `Objects, with where each is in the photos (ids are for your answer; name them from what the photo shows):\n${def.objects.map(objectLine).join("\n")}`,
-    `Items: ${def.items.map((i) => `${i.id} = ${i.name} (${i.kind})`).join("; ") || "none"}.`,
+    `Items: ${def.items.map((i) => `${i.id} = ${i.name} (${i.kind})${i.torn ? (i.variant === "piece" ? " [torn piece: one of the pieces of one photograph, hidden apart; the game draws it]" : " [the torn photograph taped back together: somebody's ink marks one thing in the room on its front, and its back is its card]") : ""}`).join("; ") || "none"}.`,
     `How the case fits together (every step, what the player does → what it gives; every clue exists so the player can reach the next):\n${caseChain(def, secret)}`,
     `Placeholders:\n${slotGuide(def, secret) || "none"}`,
     `The kind of reason a step with no "Why" needs, so it reads true:\n${[...new Set(secret.steps.filter((s) => !s.why?.trim()).map((s) => s.motif))].filter((m) => MOTIF_REASONS[m]).map((m) => `${m}: ${MOTIF_REASONS[m]}.`).join("\n")}`,
-    `Cards (rewrite each; keep its placeholders, the symbols or ordinal beside each, and its facts):\n${def.cards.map((c) => `${c.id} "${c.title}"${cardLimit(c) > AUTHOR_LIMITS.cardText ? " (a long one: keep it about as long as it is)" : ""}: ${JSON.stringify(c.text)}`).join("\n")}`,
+    `Cards (rewrite each; keep its placeholders, the symbols or ordinal beside each, and its facts):\n${def.cards.map((c) => `${c.id} "${c.title}"${c.look === "prints" || c.reveal === "dust" ? " (a fingerprint the game draws: its text stays exactly as it is; retitle it at most)" : ""}${cardLimit(c) > AUTHOR_LIMITS.cardText ? " (a long one: keep it about as long as it is)" : ""}: ${JSON.stringify(c.text)}`).join("\n")}`,
     `Steps, in play order:\n${stepLines.join("\n")}`,
     `Beats: ${beatsOf(secret).map((b) => `${b.id}: ${JSON.stringify(b.text)}`).join("; ") || "none"}.`,
     optionsOf(def).length ? `Options to name: ${optionsOf(def).map((o) => `${o.id} (${o.dimension}, now ${JSON.stringify(o.name)})`).join("; ")}.` : "",
@@ -689,6 +696,8 @@ export function applyAuthor(def: RoomDefinitionV2, secret: RoomSecretV2, text: A
   }
   const rename = <T extends { id: string; name: string }>(o: T): T => ({ ...o, name: renamed.get(o.id) ?? o.name });
 
+  // A torn photograph's print card: its title keeps the word it is drawn by.
+  const torn = new Set(def.items.flatMap((i) => (i.torn && i.card ? [i.card] : [])));
   // The case's facts (the time of death the alibis are read against) must survive in the header.
   const keeps = (s: string | null) => (s !== null && (secret.keep ?? []).every((k) => s.toLowerCase().includes(k.toLowerCase())) ? s : null);
   const definition: RoomDefinitionV2 = {
@@ -698,15 +707,19 @@ export function applyAuthor(def: RoomDefinitionV2, secret: RoomSecretV2, text: A
     ...(def.brief !== undefined ? { brief: pick(keeps(plain(text.brief, AUTHOR_LIMITS.brief)), def.brief, "brief") } : {}),
     ...(text.intro !== undefined ? { intro: pick(plain(text.intro, AUTHOR_LIMITS.intro), def.intro ?? "", "intro") || undefined } : {}),
     objects: def.objects.map((o) => ({ ...o, label: pick(plain(text.objects.get(o.id), AUTHOR_LIMITS.name), o.label, `${o.id}.name`) })),
-    items: def.items.map((i) => ({ ...i, name: pick(plain(text.items.get(i.id), AUTHOR_LIMITS.name), i.name, `${i.id}.name`) })),
+    // (A torn photograph's pieces and print stay called a photograph: puzzles/torn.ts TORN_WORD.)
+    items: def.items.map((i) => {
+      const name = plain(text.items.get(i.id), AUTHOR_LIMITS.name);
+      return { ...i, name: pick(name !== null && (!i.torn || TORN_WORD.test(name)) ? name : null, i.name, `${i.id}.name`) };
+    }),
     cards: def.cards.map((c): CardDef => {
       const w = text.cards.get(c.id);
       const title = plain(w?.title, AUTHOR_LIMITS.cardTitle);
       return {
         ...c,
-        title: pick(title !== null && keepsLook(c.title, title) ? title : null, c.title, `${c.id}.title`),
+        title: pick(title !== null && keepsLook(c.title, title) && (!torn.has(c.id) || TORN_WORD.test(title)) ? title : null, c.title, `${c.id}.title`),
         // A card the app draws from (a key pressed into soap, a music box's run) is its placeholder and nothing else.
-        text: c.look || c.reveal === "tune" ? c.text : pick(slotted(w?.text, c.text, cardLimit(c), true), c.text, `${c.id}.text`),
+        text: c.look || c.reveal === "tune" || c.reveal === "dust" || c.reveal === "signal" ? c.text : pick(slotted(w?.text, c.text, cardLimit(c), true), c.text, `${c.id}.text`),
       };
     }),
     finale: def.finale.kind === "accusation"

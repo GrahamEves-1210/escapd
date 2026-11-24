@@ -10,7 +10,13 @@ export type ArchetypeId =
   | "Drawer" | "LiftUnder" | "Readable" | "FrameTilt" | "ClockHands" | "TuningDial"
   | "CombinationLock" | "Light" | "Assemble" | "Decoder" | "Door"
   // A rotary telephone (a number dialled); a small balance worked in the hand (two found weights on its pans).
-  | "Telephone" | "Balance";
+  | "Telephone" | "Balance"
+  // A fingerprint kit, held (a brush and a jar of powder): used on a smooth thing in the room (puzzles/prints.ts).
+  | "Dust"
+  // Something in the room that, set going, pulses a lock's code to be counted (puzzles/signal.ts).
+  | "Signal"
+  // A torn photograph's pieces and the print they make, held (puzzles/torn.ts): fitted together edge to edge.
+  | "Torn";
 
 /** A safe dial's face: engraved 0 to 39. */
 export const DIAL_SIZE = 40;
@@ -231,6 +237,29 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeSpec> = {
     // Held, like the cipher wheel: the room's three weights are on its control (`of`).
     variants: { pans: { hosts: null, controls: [{ id: "pans", domain: { kind: "pans", of: [] } }], initial: { pans: "", tilt: "" } } },
     emits: ["card"], accepts: ["pans"], overlays: [], holdsItems: false,
+  },
+  Dust: {
+    id: "Dust",
+    // Held, like the UV torch: brushed over a smooth thing in the room (its type in puzzles/prints.ts DUSTABLE).
+    variants: { brush: { hosts: null, controls: [], initial: {} } },
+    emits: ["card"], accepts: [], overlays: [], holdsItems: false,
+  },
+  // The room signals a code (puzzles/signal.ts): a lamp switched on flickers it, a candle lit flares it, a
+  // crooked picture set straight knocks it against the wall. Bound only by the signal; never a container.
+  Signal: {
+    id: "Signal",
+    variants: {
+      lamp: { hosts: { types: ["desk_lamp", "floor_lamp"] }, controls: [bool("on")], initial: { on: false } },
+      candle: { hosts: { types: ["candle"] }, controls: [bool("lit")], initial: { lit: false } },
+      frame: { hosts: { types: ["framed_picture", "poster", "mirror"], allFeatures: ["wall_mounted"] }, controls: [bool("straight")], initial: { straight: false } },
+    },
+    emits: ["card"], accepts: ["bool"], overlays: [], holdsItems: false,
+  },
+  Torn: {
+    id: "Torn",
+    // Held: a piece of a torn photograph, or the whole print once its pieces are joined (combine, edge by edge).
+    variants: { piece: { hosts: null, controls: [], initial: {} }, print: { hosts: null, controls: [], initial: {} } },
+    emits: ["card"], accepts: ["pieces"], overlays: [], holdsItems: false,
   },
   Door: {
     id: "Door",

@@ -37,5 +37,8 @@ export const MOTIFS: Record<Exclude<MotifId, "finale">, MotifSpec> = {
   tune_reveal: { id: "tune_reveal", summary: "a music box, cranked: the order of its notes is a four-wheel lock's", delivers: ["info"], minSteps: 2, archetypes: ["CombinationLock"], maxPerRoom: 1, weight: w(1.2, 1, 1.4) },
   ribbon_reveal: { id: "ribbon_reveal", summary: "a typewriter ribbon pulled out: the last line typed is struck into it", delivers: ["info"], minSteps: 2, archetypes: [], maxPerRoom: 1, weight: w(1.4, 1.3, 1.1) },
   weigh: { id: "weigh", summary: "three found weights compared on a pocket balance: their order, heaviest first, is a lock's", delivers: ["info"], minSteps: 3, archetypes: ["Balance", "CombinationLock"], maxPerRoom: 1, weight: w(1.2, 1.1, 1.2) },
+  dust: { id: "dust", summary: "a fingerprint brush raises a print on a smooth thing in the room; lifted, it matches one of three prints on file, and whose it is decides", delivers: ["info"], minSteps: 2, archetypes: ["Dust"], maxPerRoom: 1, weight: w(1.3, 1.4, 0) },
+  signal_reveal: { id: "signal_reveal", summary: "a lamp, a candle or a crooked frame, set going, pulses a three-wheel lock's code in counted groups", delivers: ["info"], minSteps: 2, archetypes: ["Signal", "CombinationLock"], maxPerRoom: 1, weight: w(1.2, 1.1, 1.3) },
+  torn_reveal: { id: "torn_reveal", summary: "a photograph torn into three or four pieces found apart, joined edge to edge: its back's writing reads, its ink marks what it's for", delivers: ["info"], minSteps: 2, archetypes: ["Torn"], maxPerRoom: 1, weight: w(1.3, 1.3, 1.3) },
   story_fragment: { id: "story_fragment", summary: "an optional prop that rewards looking", delivers: [], minSteps: 0, archetypes: ["Drawer", "LiftUnder", "FrameTilt"], weight: w(1, 1, 1) },
 };

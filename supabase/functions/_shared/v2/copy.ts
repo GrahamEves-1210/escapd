@@ -740,3 +740,28 @@ export function describeObject(type: ObjectType, label: string): string | null {
   for (const [re, phrase] of BY_LABEL) if (re.test(text)) return phrase;
   return BY_TYPE[type] ?? null;
 }
+
+// ---------------------------------------------------------------------------
+// Fingerprints dusted up and compared (puzzles/prints.ts)
+// ---------------------------------------------------------------------------
+/**
+ * The fingerprint brush (a held thing; the app draws it with its jar of powder), the lift as it goes into the
+ * casebook, and the prints on file: a crime scene's ten-print cards (each one suspect's name, the rest is the
+ * print), or a noir room's labelled things (a calling card, a coaster) with a name, a number in pencil and a
+ * print on each. Only what is written on them: the app draws the prints and the things.
+ */
+export const PRINT_COPY: Record<Mode, { brush: string; lift: string; file: string; things: string[]; names: string[] }> = {
+  noir: {
+    brush: "Dusting brush", lift: "Lifted print", file: "Prints",
+    things: ["Calling card", "Coaster", "Luggage tag", "Cloakroom ticket"],
+    names: ["Leo Danner", "Ida Rourke", "Vic Sorrell", "Nell Prosser", "Sal Moretti", "Ruby Vance", "Max Kessler", "Frankie Lomax"],
+  },
+  crime_scene: {
+    brush: "Fingerprint brush", lift: "Lift card", file: "Ten-print card",
+    things: ["Ten-print card"], names: [],
+  },
+  paranormal: {
+    brush: "Fingerprint brush", lift: "Lifted print", file: "Prints",
+    things: ["Calling card", "Luggage tag", "Cloakroom ticket"], names: ["Ada Hale", "Thomas Wren", "Lettice Moor", "Edwin Hart"],
+  },
+};

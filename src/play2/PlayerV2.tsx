@@ -30,6 +30,7 @@ import type { MechanismTarget } from "./mechanisms/types";
 import { PeekingCat, type CatReaction } from "./PeekingCat";
 import { Flashlight, LIGHT_LENS_Y, Magnifier, TOOL } from "./Tools";
 import { Reveal, revealOf } from "./tools/Reveal";
+import { TornSheet } from "./tools/TornSheet";
 import { useCatCues } from "./useCatCues";
 import { TapAwayView } from "./TapAwayView";
 import { tapMark, type TapPlace } from "./useTapAway";
@@ -56,6 +57,7 @@ import { TurnGhost } from "./transitions/TurnGhost";
 import { Neighbours } from "./transitions/Preload";
 import { TurnLights } from "./transitions/TurnLights";
 import { ShownProvider, type RoomShown } from "./shown";
+import { isSignalCard, signalLabel, SignalContext, useSignal } from "./signal/useSignal";
 
 export interface PlayerV2Props {
   roomId: string;
@@ -100,7 +102,8 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
   const rawAct = threads.act;
   const act = useCallback((action: Action) => rawAct(action).then((result) => quietResult(def, action, result)), [rawAct, def]);
   const lit = state?.overlays;
-  const casebookCards = useMemo(() => withoutTraceReports(allCards, def, threads.log, lit), [allCards, def, threads.log, lit]);
+  // (The room's signal is played on its photo, never written down: its card stays out of the casebook.)
+  const casebookCards = useMemo(() => withoutTraceReports(allCards, def, threads.log, lit).filter((c) => !isSignalCard(def, c.id)), [allCards, def, threads.log, lit]);
   const sources = useSceneSources(roomId, scene);
   // The brief over the room when the case is first opened (remembered per room); the clock waits for it.
   const brief = useBrief(roomId, {
@@ -173,6 +176,8 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
   if (elsewhere !== null && elsewhere === view) setElsewhere(null);
   // A note brought to light with something in the room (warmed at a lamp, read in a mirror): read by hand.
   const [reveal, setReveal] = useState<ReturnType<typeof revealOf>>(null);
+  // A torn photograph on the table (its print's seed): `whole`, opened the moment it became whole (it turns over).
+  const [torn, setTorn] = useState<{ seed: number; whole: boolean } | null>(null);
   const [toasts, setToasts] = useState<string[]>([]);
   // The held item whose card is up (tapped).
   const [shown, setShown] = useState<string | null>(null);
@@ -298,6 +303,8 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
   );
   /** Feedback and notes for one result (none when it didn't go through); returns the cards it showed. */
   const openObject = open?.kind === "object" ? open.id : null;
+  // Something in the room that pulses a code once it's set going (signal/useSignal): felt in its close-up.
+  const signal = useSignal(def, allCards, state, openObject !== null && def?.objects.find((o) => o.id === openObject)?.archetype === "Signal");
   const addContent = (objectId: string, c: Content) =>
     setContents((all) => {
       const list = all[objectId] ?? [];
@@ -500,7 +507,11 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
   // UV traces aren't things to tap: they're drawn by the Stage under the UV beam (and looked at with the magnifier).
   const stageObjects: StageObject[] = def.objects
     .filter((o) => o.photo_index === view && visible(o) && !o.trace)
-    .map((o) => ({ id: o.id, label: o.label, box: o.box, outline: o.outline, seen: state.seen.includes(o.id) }));
+    .map((o) => ({
+      id: o.id, box: o.box, outline: o.outline, seen: state.seen.includes(o.id),
+      // A screen reader hears the signal's counts in its source's name, and only there.
+      label: signal?.active && signal.digits && signal.source.id === o.id ? signalLabel(o.label, signal.variant, signal.digits) : o.label,
+    }));
   const marks = state.overlays
     .filter((ov) => ov.overlay === "glow_mark" && ov.mark)
     .map((ov) => ({ ov, o: objectById(ov.object) }))
@@ -600,6 +611,13 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
       uvOff();
       return;
     }
+    // A piece of a torn photograph (or the print, whole): onto the table, with every piece of it in hand.
+    if (item?.archetype === "Torn" && item.torn) {
+      feedback.tick();
+      setShown(null);
+      setTorn({ seed: item.torn.seed, whole: false });
+      return;
+    }
     // A thing worked by hand (the fold-in page, the music box, the typewriter ribbon: a held item whose one
     // control is a yes/no): a tap opens it on its own sheet, to be folded, cranked, pulled.
     const byHand = item?.controls?.length === 1 && item.controls[0].domain.kind === "bool" ? item.controls[0].id : null;
@@ -683,6 +701,9 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
       // A pencil on a notepad, a red lens on a printed card (either way round): read on its own sheet.
       setReveal(revealOf(def, result));
       take(result, "room");
+      // Two pieces of a torn photograph dropped together in the tray: whole, it goes to the table to be turned over.
+      const tornLook = itemById(itemId)?.torn;
+      if (tornLook && result?.effects.some((e) => e.do === "grant" && itemById(e.item)?.torn)) setTorn({ seed: tornLook.seed, whole: true });
       // Into what they made, once the tray has laid it out (else where the other one was).
       const made = result?.effects.find((e) => e.do === "grant");
       const at = made && made.do === "grant" ? await new Promise<{ x: number; y: number } | null>((done) => setTimeout(() => slotHome(made.item)().then(done), 32)) : null;
@@ -765,6 +786,8 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
     if (!onto) return;
     feedback.press();
     act({ type: "use_item", item: itemId, object: onto.id }).then((result) => {
+      // (A thing worked on its own sheet: the brush on a glass is dusted there, as when it's dragged.)
+      setReveal(revealOf(def, result));
       if (dropOutcome(result, itemId) !== "home") sparkleAt(onto.x, onto.y);
       if (open?.kind === "object") takeAt(onto.id, result);
       else take(result, "room", false, { object: onto.id });
@@ -810,6 +833,7 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
             onLook={look}
             onPage={(dir) => { setTurnDir(dir); setView((v) => (v + dir + photos) % photos); }}
             onReady={() => setReadyView(view)}
+            signal={signal?.active && signal.source.photo_index === view ? signal.stage : null}
             enter={turnDir}
             burst={celebrate.stage}
             accessibilityLabel={`View ${view + 1} of ${photos}`}
@@ -939,6 +963,7 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
           const held = itemById(id);
           return { id, name: held?.name ?? id, text: held?.card ? casebookCards.find((c) => c.id === held.card)?.text : undefined };
         })}>
+        <SignalContext.Provider value={signal}>
         <InspectView
           target={target}
           state={targetState}
@@ -967,6 +992,7 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
           onClose={() => setOpen(null)}
           revision={revision}
         />
+        </SignalContext.Provider>
         </HeldContext.Provider>
         </CipherContext.Provider>
       ) : null}
@@ -991,7 +1017,7 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
           objects={def.objects}
           marks={state.overlays}
           onSeen={threads.seen}
-          items={heldItems.map((i) => ({ id: i.id, name: capitalise(i.name), examinable: true }))}
+          items={heldItems.map((i) => ({ id: i.id, name: capitalise(i.name), examinable: true, ...(i.torn ? { torn: i.torn } : {}) }))}
           hints={hints}
           canHint={canHint}
           glints={glints}
@@ -1040,6 +1066,28 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
       ) : null}
       {sparkle ? <Sparkle key={sparkle.at} x={sparkle.x} y={sparkle.y} /> : null}
       {reveal ? <Reveal kind={reveal.kind} title={reveal.title} text={reveal.text} onClose={() => setReveal(null)} /> : null}
+      {torn ? (() => {
+        const mine = heldItems.filter((i) => i.torn?.seed === torn.seed);
+        const whole = mine.find((i) => i.variant === "print") ?? null;
+        const look = (whole ?? mine[0])?.torn ?? def.items.find((i) => i.torn?.seed === torn.seed)?.torn;
+        if (!look) return null;
+        return (
+          <TornSheet
+            look={look}
+            pieces={mine.filter((i) => i.variant === "piece")}
+            whole={whole}
+            turnOver={torn.whole}
+            items={state.items}
+            back={whole?.card ? casebookCards.find((c) => c.id === whole.card)?.text ?? null : null}
+            onJoin={async (a, b) => {
+              const result = await act({ type: "combine", items: [a, b] });
+              take(result, "room", true);
+              return result;
+            }}
+            onClose={() => setTorn(null)}
+          />
+        );
+      })() : null}
       <HintTrail hint={hintTrail} objects={def.objects.filter((o) => visible(o) && !o.trace)} seen={state.seen} view={view} frame={frame} head={catHead}
         watching={!open && !casebook && !completed} origin={root} />
       {celebrate.screen?.point ? (

@@ -12,6 +12,7 @@ import { LiftUnder } from "./LiftUnder";
 import { Light } from "./Light";
 import { Readable } from "./Readable";
 import { SafeDial } from "./SafeDial";
+import { Signal } from "./Signal";
 import { Telephone } from "./Telephone";
 import { useEffect } from "react";
 import { warmSprites } from "./sprites";
@@ -43,6 +44,8 @@ export function Mechanism(props: MechanismProps) {
     case "Door": return <Door {...props} />;
     case "Balance": return <Balance {...props} />;
     case "Telephone": return <Telephone {...props} />;
+    // Something in the room that signals a code once it's set going: a lamp, a candle, a crooked picture.
+    case "Signal": return <Signal {...props} />;
     case "Assemble":
     case null:
     default:

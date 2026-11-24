@@ -20,6 +20,7 @@ import { STAGE, Stage, clamp, settle } from "./kit";
 import { Boards, SoftShadow, useMaterials } from "./materials";
 import { ART, Sprite } from "./sprites";
 import type { MechanismProps } from "./types";
+import { signalLabel, useSignalPulse } from "../signal/useSignal";
 
 /** Ultraviolet: no mode colour is violet, so the UV lamp carries its own. */
 const UV = "#8B6CFF";
@@ -45,6 +46,9 @@ function Lamp({ target, state, onSet, busy, width }: MechanismProps) {
   const light = uv ? UV : theme.glow ?? theme.accent;
 
   const glow = useSharedValue(on ? 1 : 0);
+  // A lamp that signals (play2/signal): lit, it flickers with the room's photo; between flashes, an ember.
+  const signal = useSignalPulse(target.id);
+  const pulse = signal?.pulse;
   const pull = useSharedValue(0);
   const enabled = useSharedValue(!busy);
   const reduced = useSharedValue(reducedMotion);
@@ -88,9 +92,10 @@ function Lamp({ target, state, onSet, busy, width }: MechanismProps) {
   // drawn whole and slides in a window under the shade), so its beads never stretch.
   const beadStyle = useAnimatedStyle(() => ({ transform: [{ translateY: pull.get() }] }));
   const chainStyle = useAnimatedStyle(() => ({ transform: [{ translateY: pull.get() - PULL }] }));
-  const litStyle = useAnimatedStyle(() => ({ opacity: glow.get() }));
-  const poolStyle = useAnimatedStyle(() => ({ opacity: glow.get() * (uv ? 0.75 : 0.6) }));
-  const bloomStyle = useAnimatedStyle(() => ({ opacity: glow.get() * (uv ? 0.6 : 0.42) }));
+  // (The pulse is read in each style itself, so each follows it.)
+  const litStyle = useAnimatedStyle(() => ({ opacity: glow.get() * (pulse ? 0.06 + 0.94 * pulse.get() : 1) }));
+  const poolStyle = useAnimatedStyle(() => ({ opacity: glow.get() * (uv ? 0.75 : 0.6) * (pulse ? 0.06 + 0.94 * pulse.get() : 1) }));
+  const bloomStyle = useAnimatedStyle(() => ({ opacity: glow.get() * (uv ? 0.6 : 0.42) * (pulse ? 0.06 + 0.94 * pulse.get() : 1) }));
 
   const mat = useMaterials();
   const w = Math.min(width, 300);
@@ -111,7 +116,7 @@ function Lamp({ target, state, onSet, busy, width }: MechanismProps) {
         </Animated.View>
         <Pressable
           accessibilityRole="switch"
-          accessibilityLabel={uv ? `${target.label}, ultraviolet` : target.label}
+          accessibilityLabel={uv ? `${target.label}, ultraviolet` : on && signal?.digits ? signalLabel(target.label, "lamp", signal.digits) : target.label}
           accessibilityState={{ checked: on, disabled: busy }}
           accessibilityHint={on ? "Switches it off" : "Switches it on"}
           onPress={toggle}

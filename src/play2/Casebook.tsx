@@ -35,7 +35,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { useFeedback } from "@/game/feedback";
 import { useModeTheme } from "@/game/mode";
-import type { ObjectDef } from "@/engine/v2";
+import type { ObjectDef, TornLook } from "@/engine/v2";
 import { useTheme } from "@/theme/ThemeProvider";
 import { LETTER, LETTER_FONT, LETTER_TEXT, mix } from "@/theme/payoff";
 import { z, type ModeTheme } from "@/theme/tokens";
@@ -49,6 +49,7 @@ import { Board } from "./journal/Board";
 import { bookLayout, LandingShade, OpeningSpread, SwingingCover } from "./journal/Book";
 import { Arrow, CoffeeRing, Moon, Paw, PressedFlower, Sparkle, Star, Tick, Underline } from "./journal/Doodles";
 import { Polaroid } from "./journal/JournalCard";
+import { TornPiece } from "./journal/TornPrint";
 import { LeadTracker, MarginNote } from "./journal/Margin";
 import { EvidenceBoard } from "./journal/LibraryCard";
 import { PageTurn, Windowed } from "./journal/PageTurn";
@@ -64,7 +65,7 @@ export interface CasebookProps {
   objective: string;
   cards: FoundCard[];
   /** What she holds. `kind` and `archetype` (ItemDef's), when given, pick each sticker's icon. */
-  items: { id: string; name: string; examinable: boolean; kind?: string; archetype?: string }[];
+  items: { id: string; name: string; examinable: boolean; kind?: string; archetype?: string; torn?: TornLook }[];
   hints: string[];
   /** False when there is nothing more to hint: every step done, or the current step's ladder used up. */
   canHint: boolean;
@@ -608,7 +609,7 @@ function Sticker({ item, index, palette: p, hand, onExamine }: { item: CasebookP
   const face = (
     <View style={[styles.stickerFace, { backgroundColor: p.photo, borderColor: p.polaroid, transform: [{ rotate: `${index % 2 ? 3 : -3}deg` }] }, softShadow(p.shadow)]}>
       <Sparkle color={p.sweet} size={10} style={styles.faceSparkle} />
-      {createElement(glyph, { size: 36, weight: "duotone", color: p.chalk })}
+      {item.torn ? <TornPiece look={item.torn} size={36} /> : createElement(glyph, { size: 36, weight: "duotone", color: p.chalk })}
       <Text style={[hand.small, styles.stickerName, { color: p.chalk }]} numberOfLines={2}>{item.name}</Text>
     </View>
   );

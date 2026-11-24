@@ -119,7 +119,8 @@ function applyEffect(e: Effect, state: PlayState, def: RoomDefinitionV2, secret:
       break;
     case "set_state":
       if (state.objects[e.target]) state.objects[e.target] = { ...state.objects[e.target], [e.key]: e.value };
-      else if (state.items[e.target]) state.items[e.target] = { ...state.items[e.target], [e.key]: e.value };
+      // (A held item with no controls keeps state too: a torn photograph's piece, which of its edges are joined.)
+      else if (state.items[e.target] || state.inventory.includes(e.target)) state.items[e.target] = { ...(state.items[e.target] ?? {}), [e.key]: e.value };
       break;
     case "show_card": {
       const card = ix.cards.get(e.card);

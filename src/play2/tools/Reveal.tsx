@@ -45,6 +45,7 @@ import { alpha, mix } from "@/theme/payoff";
 import { ref } from "@/theme/tokens";
 import { Paper } from "../letters/Paper";
 
+import { DustSheet } from "./DustSheet";
 import { FoldSheet } from "./FoldSheet";
 import { LensSheet } from "./LensSheet";
 import { RibbonSheet } from "./RibbonSheet";
@@ -257,7 +258,7 @@ export function Reveal({ kind, title, text: card, onClose }: { kind: RevealKind;
           </GestureDetector>
           {caption}
         </View>
-      ) : kind === "rub" || kind === "lens" || kind === "fold" || kind === "tune" || kind === "ribbon" ? (
+      ) : kind === "rub" || kind === "lens" || kind === "fold" || kind === "tune" || kind === "ribbon" || kind === "dust" ? (
         <View style={[styles.scene, { width: screenW }]} pointerEvents="box-none">
           <Drawn kind={kind} text={text} title={title} width={screenW} height={screenH} shown={shown} done={done} reduced={reducedMotion} onRead={finish} feedback={feedback} ground={theme.ground} labels={{ label: page.accessibilityLabel }} />
           {caption}
@@ -300,6 +301,9 @@ const HINT: Record<RevealKind, string> = {
   fold: "Bring A to B",
   tune: "Turn the crank",
   ribbon: "Pull the ribbon",
+  dust: "Brush, then lift with the tape",
+  // (Never a sheet: the room's signal plays on its photo, play2/signal.)
+  signal: "Watch it",
 };
 const HOW: Record<RevealKind, string> = {
   heat: "hold it to the warm bulb to read it",
@@ -309,11 +313,14 @@ const HOW: Record<RevealKind, string> = {
   fold: "fold it so its two strips meet to read it",
   tune: "turn its crank to hear it",
   ribbon: "pull the ribbon out to read it",
+  dust: "brush powder over it until the print shows, then lift it with the tape",
+  signal: "watch it and count",
 };
 
 /** The sheets drawn on a canvas, each its own object and gesture. */
-function Drawn({ kind, ...props }: SheetProps & { kind: "rub" | "lens" | "fold" | "tune" | "ribbon" }) {
+function Drawn({ kind, ...props }: SheetProps & { kind: "rub" | "lens" | "fold" | "tune" | "ribbon" | "dust" }) {
   if (kind === "tune") return <TuneSheet {...props} />;
+  if (kind === "dust") return <DustSheet {...props} />;
   if (kind === "ribbon") return <RibbonSheet {...props} />;
   return kind === "rub" ? <RubSheet {...props} /> : kind === "lens" ? <LensSheet {...props} /> : <FoldSheet {...props} />;
 }

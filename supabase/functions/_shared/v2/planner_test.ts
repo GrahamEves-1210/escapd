@@ -1,7 +1,7 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { applyAction, initialState, renderCard } from "./engine.ts";
 import { describeObject, DURATIONS, NARROWED_DEATH, PARTIAL_ALIBIS } from "./copy.ts";
-import { orderPuzzle, planRoom, type PlanResult, seededRandom } from "./planner.ts";
+import { orderPuzzle, PLAYABLE, planRoom, type PlanResult, seededRandom } from "./planner.ts";
 import { finaleLogic, simulate } from "./simulate.ts";
 import { categoryOf } from "./taxonomy.ts";
 import { BEDROOM_NO_DOOR, BEDROOM_WITH_DOOR, FULL_15, obj, planProblems, seededRandomInt, SPARSE_5, syntheticInventory } from "./test_fixtures.ts";
@@ -153,7 +153,8 @@ Deno.test("planner: found items carry no card that repeats them; paired halves d
       const card = i.card ? def.cards.find((c) => c.id === i.card)! : undefined;
       // (Or a key's impression in soap: drawn from its slot, never printed.)
       if (card) assert(i.kind === "assembled" || (i.kind === "prop" && (!card.text.includes("{{") || card.look === "impression")) || i.archetype === "Balance", `${mode}: ${i.name} has a card`);
-      if (i.kind === "prop") assert(card, `${mode}: a note is a card to read, not an item: ${i.name}`);
+      // (A piece of a torn photograph is drawn as the piece itself: the whole print carries the card.)
+      if (i.kind === "prop" && i.archetype !== "Torn") assert(card, `${mode}: a note is a card to read, not an item: ${i.name}`);
     }
     assertEquals(new Set(def.items.map((i) => i.name)).size, def.items.length, `${mode}: duplicate item names`);
     const texts = def.cards.map((c) => `${c.title}|${c.text}`);
@@ -237,7 +238,11 @@ Deno.test("planner: evidence reads as documents, never a verdict; names are plai
 Deno.test("planner: UV traces sit on the photo by a real object; the light shows them and nothing reports on them", () => {
   let rooms = 0;
   for (const mode of MODES) for (const inv of [FULL_15, BEDROOM_WITH_DOOR, SPARSE_5]) for (const seed of SEEDS) {
-    const { definition: def, secret } = planned(inv, mode, seed);
+    // (Planned without the room-signal, fingerprint and torn-photo gadgets, which crowd UV out of most rooms:
+    // this checks how traces are drawn, so it wants enough rooms that have them.)
+    const r = planRoom(inv, { mode, seed, randomInt: seededRandomInt(4), gadgets: PLAYABLE.filter((g) => g !== "signal" && g !== "prints" && g !== "torn") });
+    assert(r.ok, JSON.stringify(r));
+    const { definition: def, secret } = r;
     const traces = def.objects.filter((o) => o.trace);
     if (!traces.length) continue;
     rooms++;

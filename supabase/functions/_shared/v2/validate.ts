@@ -4,6 +4,9 @@
 import { ARCHETYPES, type ArchetypeId, type HostRule, KEY_CUTS, KEY_DEPTHS } from "./archetypes.ts";
 import { categoryOf, isObjectType, isPortableType, type ObjectType } from "./taxonomy.ts";
 import { traceSiteOk } from "./traces.ts";
+import { printProblems } from "./puzzles/prints.ts";
+import { SIGNAL_CONTROL, signalCodeOk, type SignalVariant } from "./puzzles/signal.ts";
+import { tornProblems } from "./puzzles/torn.ts";
 import {
   CARD_LOOKS, type Condition, type Effect, MODES, type ObjectDef, OVERLAYS, REVEALS, type RoomDefinitionV2, type RoomSecretV2,
   TRACE_HANDS, TRACE_KINDS, TRACE_PATTERNS, TRACE_SIZES, TRACE_STAINS, TRACE_TREADS, type Trigger, type Value,
@@ -139,12 +142,12 @@ export function validateDefinition(def: RoomDefinitionV2, secret?: RoomSecretV2)
     if (c.reveal !== undefined && !REVEALS.includes(c.reveal)) err(`${c.id}: unknown reveal ${c.reveal}`);
     if (c.look !== undefined && !CARD_LOOKS.includes(c.look)) err(`${c.id}: unknown look ${c.look}`);
     // A card the app draws from (a key's impression, a music box's run) is exactly its one slot.
-    if ((c.look === "impression" || c.reveal === "tune") && !/^\{\{[a-z0-9_]+\}\}$/.test(c.text)) err(`${c.id}: a drawn card's text is exactly one {{slot}}`);
+    if ((c.look === "impression" || c.reveal === "tune" || c.reveal === "dust" || c.reveal === "signal") && !/^\{\{[a-z0-9_]+\}\}$/.test(c.text)) err(`${c.id}: a drawn card's text is exactly one {{slot}}`);
   }
   for (const i of def.items) if (i.card && !cards.has(i.card)) err(`${i.id}: unknown card ${i.card}`);
   // What a photograph shows, and what a container holds (shown.ts), are the room's own.
   for (const c of def.cards) {
-    if (c.object !== undefined && (c.look !== "photo" || !def.objects.some((o) => o.id === c.object && !o.trace))) err(`${c.id}: a photograph shows a room object`);
+    if (c.object !== undefined && ((c.look !== "photo" && c.reveal !== "dust") || !def.objects.some((o) => o.id === c.object && !o.trace))) err(`${c.id}: a photograph (or a lifted print) is of a room object`);
   }
   for (const o of def.objects) {
     if (!o.holds) continue;
@@ -152,8 +155,11 @@ export function validateDefinition(def: RoomDefinitionV2, secret?: RoomSecretV2)
     for (const id of o.holds.cards) if (!cards.has(id)) err(`${o.id}: holds an unknown card ${id}`);
   }
 
+  // A torn photograph (puzzles/torn.ts): every piece once, of one print, its tears joined only to their partners.
+  errors.push(...tornProblems(def, secret?.rules));
   if (secret) {
     errors.push(...validateSecret(def, secret, targets, cards));
+    errors.push(...printProblems(def, secret));
     for (const n of wordClashes(def, secret)) err(`slot {{${n}}}: its word stands in the room's own text`);
   }
   return errors;
@@ -250,6 +256,24 @@ function validateSecret(def: RoomDefinitionV2, secret: RoomSecretV2, targets: Ma
     const run = secret.slots[slotRefs(c.text)[0]]?.text ?? "";
     if (!/^[▲●◆■★✚]( [▲●◆■★✚]){3}$/.test(run)) err(`${c.id}: a music box's run is four marks, spaced`);
   }
+  // A signal (puzzles/signal.ts): one source in the room, set going by its own control, pulsing a fair code that
+  // opens a three-wheel lock of digits.
+  const sources = def.objects.filter((o) => o.archetype === "Signal");
+  const signals = def.cards.filter((c) => c.reveal === "signal");
+  if (sources.length > 1 || signals.length > 1 || sources.length !== signals.length) err("a signal is one source in the room and one card it plays");
+  for (const c of signals) {
+    const name = slotRefs(c.text)[0];
+    const code = secret.slots[name];
+    if (!code || code.kind !== "code" || !signalCodeOk(code.value.split("|").map(Number))) err(`${c.id}: a signal is three counts of one to six, not all alike`);
+    const src = sources[0];
+    const control = src ? SIGNAL_CONTROL[src.variant as SignalVariant] : undefined;
+    if (!src || !secret.rules.some((r) => r.trigger.on === "control" && r.trigger.target === src.id && r.trigger.control === control && r.effects.some((e) => e.do === "show_card" && e.card === c.id))) {
+      err(`${c.id}: a signal starts when its source is set going`);
+    }
+    const lock = secret.rules.find((r) => r.trigger.on === "submit" && r.when.some((x) => x.if === "submitted" && "slot" in x.eq && x.eq.slot === name));
+    const dom = lock && lock.trigger.on === "submit" ? objects.get(lock.trigger.object)?.submit : undefined;
+    if (!dom || dom.kind !== "wheels" || dom.alphabet !== "digits" || dom.count !== 3) err(`${c.id}: a signal opens a lock of three digit wheels`);
+  }
   // A balance: its three weights are items, each of its own weight; what they weigh is the secret's alone.
   for (const i of def.items) {
     const pans = i.controls?.find((c) => c.domain.kind === "pans");
@@ -286,7 +310,9 @@ function validateSecret(def: RoomDefinitionV2, secret: RoomSecretV2, targets: Ma
       const fromCombine = r.trigger.on === "combine" && item?.kind === "assembled";
       const fromTake = r.trigger.on === "control" && r.trigger.control === "taken" && host?.removable && item?.kind === "taken";
       const fromHost = r.trigger.on !== "combine" && host?.archetype && ARCHETYPES[host.archetype].holdsItems && item?.kind !== "taken";
-      if (!fromCombine && !fromTake && !fromHost) err(`${where}: ${e.item} must be found inside an object that can hold it`);
+      // (Or a torn photograph, whole once its last torn edge is joined.)
+      const fromTorn = r.trigger.on === "auto" && item?.archetype === "Torn" && item.variant === "print";
+      if (!fromCombine && !fromTake && !fromHost && !fromTorn) err(`${where}: ${e.item} must be found inside an object that can hold it`);
     }
   }
   if (completes !== 1) err(`exactly one rule must complete the room (found ${completes})`);

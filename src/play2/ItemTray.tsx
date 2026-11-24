@@ -18,13 +18,14 @@ import { useWindowDimensions, StyleSheet, View } from "react-native";
 import { GestureDetector, useCompetingGestures, useLongPressGesture, usePanGesture, useSimultaneousGestures, useTapGesture } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import type { ItemDef } from "@/engine/v2";
+import type { ItemDef, TornLook } from "@/engine/v2";
 import { useFeedback } from "@/game/feedback";
 import { ref } from "@/theme/tokens";
 import { CarryBody, type Carry } from "./Carry";
 import { BRASS, GroundShadow } from "./hud/materials";
 import { TrayWells } from "./hud/Shelf";
 import { ICON_FILL, ItemIcons, type ItemGlyph } from "./icons/ItemIcons";
+import { TornPiece } from "./journal/TornPrint";
 
 /**
  * An icon for a held item, by what it is: a key, a note, the UV flashlight (the set in icons/art.ts). Never
@@ -43,6 +44,8 @@ export function itemIcon(item: Pick<ItemDef, "name" | "kind" | "archetype"> & { 
   if (/candle ?wax|\bwax$/.test(n)) return I.wax;
   if (/music ?box/.test(n)) return I.musicBox;
   if (/typewriter|ink ribbon/.test(n)) return I.ribbon;
+  // The fingerprint brush (its jar of powder beside it), never a note for the "print" in its name.
+  if (item.archetype === "Dust" || /\bbrush\b|dusting/.test(n)) return I.brush;
   if (item.kind === "key" || /\bkey\b/.test(n)) return I.key;
   // A torn half: the right one is the left one mirrored, so the two look as if they'd fit.
   if (item.kind === "half" || /\((left|right)\)|\bhalf\b/.test(n)) return /right/.test(n) ? I.tornRight : I.tornLeft;
@@ -72,8 +75,9 @@ export function itemIcon(item: Pick<ItemDef, "name" | "kind" | "archetype"> & { 
   return I.box;
 }
 
-/** A held item's icon, drawn at a size (`lit`: the UV light in use). */
-export function ItemIcon({ item, size, lit = false }: { item: Parameters<typeof itemIcon>[0]; size: number; lit?: boolean }) {
+/** A held item's icon, drawn at a size (`lit`: the UV light in use). A piece of a torn photograph is the piece itself. */
+export function ItemIcon({ item, size, lit = false }: { item: Parameters<typeof itemIcon>[0] & { torn?: TornLook }; size: number; lit?: boolean }) {
+  if (item.torn) return <TornPiece look={item.torn} size={size} />;
   return createElement(itemIcon(item), { size, lit });
 }
 

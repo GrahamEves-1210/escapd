@@ -89,7 +89,7 @@ export function planProblems(r: PlanResult, mode: Mode): string[] {
   const m = report.metrics;
   if (m.requiredSteps < STEP_BAND.min || m.requiredSteps > STEP_BAND.max) p.push(`steps ${m.requiredSteps}`);
   // A revisit and a room change, or a reveal worked by hand (which is the room's breakthrough instead).
-  const handsOn = summary.motifs.some((x) => ["warm_reveal", "mirror_reveal", "rub_reveal", "lens_reveal", "fold_reveal", "tune_reveal", "ribbon_reveal", "weigh"].includes(x)) ||
+  const handsOn = summary.motifs.some((x) => ["warm_reveal", "mirror_reveal", "rub_reveal", "lens_reveal", "fold_reveal", "tune_reveal", "ribbon_reveal", "weigh", "signal_reveal", "dust", "torn_reveal"].includes(x)) ||
     Object.values(secret.slots).some((s) => s.match);   // a trace set against a suspect's document is one too
   if (m.revisits < 1 && !handsOn) p.push("no revisit");
   if (m.roomChanges < 1 && !handsOn) p.push("no room change");
@@ -111,7 +111,9 @@ export function planProblems(r: PlanResult, mode: Mode): string[] {
     if (e.do !== "grant") continue;
     const t = rule.trigger;
     const host = def.objects.find((o) => ("object" in t && o.id === t.object) || (t.on === "control" && o.id === t.target));
-    if (t.on !== "combine" && !host?.removable && !(host?.archetype && ARCHETYPES[host.archetype].holdsItems)) p.push(`${e.item} appears from nowhere`);
+    // (A torn photograph is whole once its last torn edge is joined: puzzles/torn.ts.)
+    const torn = t.on === "auto" && def.items.some((i) => i.id === e.item && i.archetype === "Torn" && i.variant === "print");
+    if (!torn && t.on !== "combine" && !host?.removable && !(host?.archetype && ARCHETYPES[host.archetype].holdsItems)) p.push(`${e.item} appears from nowhere`);
   }
   // No answer in the public cards.
   const cards = JSON.stringify(def.cards);

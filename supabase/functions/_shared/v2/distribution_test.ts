@@ -7,8 +7,8 @@ import { MODES, type MotifId } from "./types.ts";
 const ROOMS = 90;
 /** Writing that comes up in light or heat. */
 const GLOWS: MotifId[] = ["tool_reveal", "room_change", "warm_reveal"];
-const GADGETS: Featured[] = ["dial", "keys", "telephone", "balance", "tune", "ribbon"];
-const HANDS_ON: Featured[] = ["heat", "mirror", "rub", "lens", "fold", "tune", "ribbon", "balance"];
+const GADGETS: Featured[] = ["dial", "keys", "telephone", "balance", "tune", "ribbon", "signal", "dust", "torn"];
+const HANDS_ON: Featured[] = ["heat", "mirror", "rub", "lens", "fold", "tune", "ribbon", "balance", "signal", "dust", "torn"];
 
 Deno.test("distribution: at most one glowing reveal a case, UV and the cipher wheel rare, gadgets and hands-on reveals common", () => {
   const share: Record<string, Record<string, number>> = {};

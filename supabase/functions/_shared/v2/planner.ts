@@ -32,6 +32,9 @@ import {
 } from "./types.ts";
 import { slotRefs, validateDefinition, wordClashes } from "./validate.ts";
 import { withShown } from "./shown.ts";
+import { dustInfo, dustSuspects, isDustable } from "./puzzles/prints.ts";
+import { hasSignalSource, signalFree, signalLock, signalWhy } from "./puzzles/signal.ts";
+import { tornReveal } from "./puzzles/torn.ts";
 
 export interface PlanOptions {
   mode: Mode;
@@ -55,14 +58,14 @@ export interface PlanOptions {
  * impression in soap; a rotary telephone; a music box whose tune is a lock's order; a typewriter ribbon
  * with the last line typed; a pocket balance and three weights.
  */
-export const GADGETS = ["dial", "keys", "telephone", "tune", "ribbon", "balance"] as const;
+export const GADGETS = ["dial", "keys", "telephone", "tune", "ribbon", "balance", "signal", "prints", "torn"] as const;
 export type Gadget = typeof GADGETS[number];
 /**
  * THE SWITCHES. A gadget named here is one the app can play, and rooms planned from now on (on the
  * server and on the device) may use it. Empty until the app side of each is finished: add a name when
  * its mechanism or sheet plays in the app, and nothing else needs to change.
  */
-export const PLAYABLE: readonly Gadget[] = ["dial", "keys", "telephone", "balance", "tune", "ribbon"];
+export const PLAYABLE: readonly Gadget[] = ["dial", "keys", "telephone", "balance", "tune", "ribbon", "signal", "prints", "torn"];
 
 export type PlanFailure = "too_few_objects" | "no_exit" | "no_valid_plan";
 
@@ -290,6 +293,8 @@ class Builder {
     const pool = this.pool.map((b) => ({ ...b, triggers: [...b.triggers], threads: [...b.threads], initial: { ...b.initial } }));
     const [slots, used, values, ciphers, ids] = [{ ...this.slots }, { ...this.used }, new Set(this.values), [...this.ciphers], new Set(this.ids)];
     const n = [this.items.length, this.rules.length, this.steps.length, this.traces.length];
+    // (What earlier finds hold may grow: a torn piece laid beside what a drawer already holds.)
+    const effects = this.rules.map((r) => r.effects.length);
     const named = new Map(this.namedAt);
     const meta = new Map(this.meta);
     const torch = this.torch, weights = this.weights;
@@ -300,6 +305,7 @@ class Builder {
       Object.assign(this, { slots: { ...slots }, used: { ...used }, values: new Set(values), ciphers: [...ciphers], ids: new Set(ids), namedAt: new Map(named), meta: new Map(meta), torch, weights });
       this.cards.splice(0, this.cards.length, ...cards.map((c) => ({ ...c })));
       this.items.length = n[0]; this.rules.length = n[1]; this.steps.length = n[2]; this.traces.length = n[3];
+      effects.forEach((k, i) => { if (this.rules[i]) this.rules[i].effects.length = k; });
     };
   }
 
@@ -485,6 +491,8 @@ class Builder {
       case "tune_reveal": return "Whoever set the lock pinned its order into a music box, where it sounds like nothing but a tune.";
       case "ribbon_reveal": return "The line was typed and the page taken away; the ribbon kept every letter.";
       case "weigh": return "The lock's order was hidden in three weights that look alike and are not.";
+      case "dust": return `Whoever handled the ${l} left their fingers on it; powder shows what the eye can't.`;
+      case "signal_reveal": return signalWhy(b?.variant, l, this.mode);
       case "finale": return this.mode === "noir" ? "Whoever locked the door left its combination in pieces around the room."
         : "The accusation is made here, and only the evidence decides it.";
       case "ordering": return "The presence lets go only when its offerings are made in the right order; each fragment remembers one part of it.";
@@ -524,7 +532,7 @@ class Builder {
   // ---- motif builders -------------------------------------------------------
   choose(options: Option[], budget: number, depth: number): string | null {
     // (A room given the music box or the balance reaches for the lock they open.)
-    const lean = (o: Option) => (o.motif === "contain_lock" && (this.tool === "tune" || this.tool === "weigh") ? 4 : 1);
+    const lean = (o: Option) => (o.motif === "contain_lock" && (this.tool === "tune" || this.tool === "weigh" || this.tool === "signal") ? 4 : 1);
     // What the player's last cases featured weighs less (a cipher wheel two cases running).
     const fresh = (o: Option) => this.recent.get(MOTIF_FEATURE[o.motif] as Featured) ?? 1;
     const key = (o: Option) => -Math.log(1 - this.rng()) / ((MOTIFS[o.motif as Exclude<MotifId, "finale">]?.weight[this.mode] || 1) * lean(o) * fresh(o));
@@ -569,6 +577,12 @@ class Builder {
       ...((this.tool === "ribbon" || (this.tool === "any" && this.allow.has("ribbon"))) && slots.length === 1 && this.slots[slots[0]].kind !== "option"
         ? [{ motif: "ribbon_reveal" as const, min: 2, fixed: false, run: () => this.ribbonReveal(slots, budget, thread, depth) }] : []),
       ...(brief && (this.tool === "fold" || this.tool === "any") ? [{ motif: "fold_reveal" as const, min: 2, fixed: false, run: () => this.foldReveal(slots, budget, thread, depth) }] : []),
+      // A photograph torn into pieces found apart: joined, its back reads and its ink marks what for (puzzles/torn.ts).
+      ...((this.tool === "torn" || (this.tool === "any" && this.allow.has("torn")))
+        ? [{ motif: "torn_reveal" as const, min: 2, fixed: false, run: () => tornReveal(this, slots, budget, thread, depth) }] : []),
+      // A print dusted up and matched against three on file: whose it is says which number (puzzles/prints.ts).
+      ...((this.tool === "dust" || (this.tool === "any" && this.allow.has("prints"))) && this.mode !== "paranormal"
+        ? [{ motif: "dust" as const, min: 2, fixed: false, run: () => dustInfo(this, slots, budget, thread, depth) }] : []),
       { motif: "split", min: 3, fixed: true, run: () => this.split(slots, thread) },
       ...(codable ? [{ motif: "decode" as const, min: 4, fixed: false, run: () => this.decode(slots, budget, thread, depth) }] : []),
     ], budget, depth);
@@ -632,9 +646,11 @@ class Builder {
       const b = this.bind(p, thread, "contain", "submit");
       const l = b.inv.label;
       const kind = this.lockKind(b, budget);
-      b.variant = kind === "tune" || kind === "weigh" ? "symbols" : kind;
+      b.variant = kind === "tune" || kind === "weigh" ? "symbols" : kind === "signal" ? "digits" : kind;
       const opens = (code: string, s: string) => this.rule({ on: "submit", object: b.id }, [{ if: "submitted", eq: { slot: code } }],
         [{ do: "open", object: b.id }, { do: "overlay", object: b.id, overlay: "panel_open" }, ...this.give(payload, b)], s);
+      // Three wheels of digits, and something in the room that, set going, pulses them in counted groups.
+      if (kind === "signal") return signalLock(this, b, budget, thread, opens);
       if (kind === "dial") {
         // A safe's dial: three numbers somebody wrote down rather than trust to memory.
         const m = this.mint("dial");
@@ -696,8 +712,8 @@ class Builder {
       opens(code, s);
       return s;
     };
-    // (A room given the music box or the balance wants the lock they open.)
-    if (this.tool === "tune" || this.tool === "weigh") {
+    // (A room given the music box, the balance or a signal wants the lock they open.)
+    if (this.tool === "tune" || this.tool === "weigh" || this.tool === "signal") {
       const restore = this.snap();
       const s = byCode();
       if (s) return s;
@@ -810,7 +826,9 @@ class Builder {
         const refs = c ? slotRefs(c.text) : [];
         // Never evidence (it must read as a document), and never a card that already says how far off a time was.
         const timed = Object.values(TIME_REL_LEAD[this.mode]).some((l) => c?.text.includes(l.split("{r}")[0]));
-        if (!c || !refs.length || timed || names(c.text) || refs.some((n) => this.slots[n]?.kind === "option" || this.slots[n]?.kind === "time" || this.slots[n]?.from)) continue;
+        // (Nor a print, lifted or on file: the app draws those, and a line on one would point at the match.)
+        if (!c || !refs.length || timed || names(c.text) || c.look === "prints" ||
+          refs.some((n) => this.slots[n]?.kind === "option" || this.slots[n]?.kind === "time" || this.slots[n]?.kind === "print" || this.slots[n]?.from)) continue;
         out.push({ card: c.id, step: st.id });
       }
     }
@@ -1015,8 +1033,9 @@ class Builder {
    * keys now and then, four marked wheels for a music box's tune, three for the balance's weights; else
    * plain wheels of digits, letters or marks. Never more than one lock in a room.
    */
-  lockKind(b: Bound, budget: number): "digits" | "letters" | "symbols" | "dial" | "keys" | "tune" | "weigh" {
+  lockKind(b: Bound, budget: number): "digits" | "letters" | "symbols" | "dial" | "keys" | "tune" | "weigh" | "signal" {
     const can = (v: string) => b.hostable.some((h) => h.archetype === "CombinationLock" && h.variant === v);
+    if (this.tool === "signal" && can("digits") && budget >= 2 && signalFree(this)) return "signal";
     if (this.tool === "tune" && can("symbols") && budget >= 3) return "tune";
     if (this.tool === "weigh" && can("symbols") && budget >= 4) return "weigh";
     const again = (k: Featured) => this.recent.get(k) ?? 1;
@@ -1330,7 +1349,7 @@ const STEP_TITLE: Record<MotifId, string> = {
   cross_reference: "Find the page", decode: "Decode it", tool_reveal: "Under the light", room_change: "Change the room",
   ordering: "Perform the ritual", contain_lock: "Open the lock", story_fragment: "A keepsake", finale: "The way out",
   warm_reveal: "Warm it", mirror_reveal: "In the mirror", rub_reveal: "Rub it over", lens_reveal: "Through the lens", fold_reveal: "Fold it",
-  tune_reveal: "Play it", ribbon_reveal: "Pull the ribbon", weigh: "Weigh them",
+  tune_reveal: "Play it", ribbon_reveal: "Pull the ribbon", weigh: "Weigh them", signal_reveal: "Watch it", dust: "Dust for prints", torn_reveal: "Piece it together",
 };
 
 /**
@@ -1338,15 +1357,15 @@ const STEP_TITLE: Record<MotifId, string> = {
  * note in mirror writing (needs a mirror); a pencil rubbing, a red lens, a fold-in page (need nothing in
  * the room); or none.
  */
-export type RevealTool = "uv" | "warm" | "mirror" | "rub" | "lens" | "fold" | "tune" | "ribbon" | "weigh" | "none";
+export type RevealTool = "uv" | "warm" | "mirror" | "rub" | "lens" | "fold" | "tune" | "ribbon" | "weigh" | "signal" | "dust" | "torn" | "none";
 
 /** The motif each tool is. */
 export const TOOL_MOTIF: Record<Exclude<RevealTool, "none">, MotifId> = {
   uv: "tool_reveal", warm: "warm_reveal", mirror: "mirror_reveal", rub: "rub_reveal", lens: "lens_reveal", fold: "fold_reveal",
-  tune: "tune_reveal", ribbon: "ribbon_reveal", weigh: "weigh",
+  tune: "tune_reveal", ribbon: "ribbon_reveal", weigh: "weigh", signal: "signal_reveal", dust: "dust", torn: "torn_reveal",
 };
 /** The reveals worked by hand on a sheet of their own (never the UV light). */
-const HANDS_ON: MotifId[] = ["warm_reveal", "mirror_reveal", "rub_reveal", "lens_reveal", "fold_reveal", "tune_reveal", "ribbon_reveal", "weigh"];
+const HANDS_ON: MotifId[] = ["warm_reveal", "mirror_reveal", "rub_reveal", "lens_reveal", "fold_reveal", "tune_reveal", "ribbon_reveal", "weigh", "signal_reveal", "dust", "torn_reveal"];
 
 /**
  * The room's one reveal tool, seeded by the room and flavoured by the mode: a noir office leans to the
@@ -1371,6 +1390,11 @@ export function revealTool(
     ...(mirror ? ["mirror" as const] : []),
     ...(lockable && gadgets.has("tune") ? ["tune" as const] : []),
     ...(lockable && gadgets.has("balance") ? ["weigh" as const] : []),
+    ...(lockable && gadgets.has("signal") && hasSignalSource(objs, mode) ? ["signal" as const] : []),
+    // The fingerprint brush needs something smooth to dust (crime scene and noir only: TOOL_WEIGHT).
+    ...(gadgets.has("prints") && objs.some((o) => isDustable(o.type)) ? ["dust" as const] : []),
+    // A torn photograph needs nothing in the room but places to hide its pieces.
+    ...(gadgets.has("torn") ? ["torn" as const] : []),
   ];
   const weight = (t: RevealTool) => w[t] * (recent.get(TOOL_FEATURE[t]) ?? 1);
   let r = rng() * tools.reduce((a, t) => a + weight(t), 0);
@@ -1380,9 +1404,9 @@ export function revealTool(
 
 /** How often each mode reaches for each tool (before what's in the room and the player's last cases). */
 const TOOL_WEIGHT: Record<Mode, Record<RevealTool, number>> = {
-  noir: { uv: 0.3, rub: 1, lens: 1.1, fold: 0.8, ribbon: 1.5, warm: 0.6, none: 0.25, mirror: 1.2, tune: 1.1, weigh: 1.1 },
-  crime_scene: { uv: 1, rub: 1.2, lens: 1, fold: 0.8, ribbon: 1, warm: 0.5, none: 0.25, mirror: 0.8, tune: 1.1, weigh: 1.6 },
-  paranormal: { uv: 0.35, rub: 0.8, lens: 0.9, fold: 1.2, ribbon: 0.8, warm: 0.9, none: 0.25, mirror: 1.6, tune: 1.6, weigh: 0.9 },
+  noir: { uv: 0.3, rub: 1, lens: 1.1, fold: 0.8, ribbon: 1.5, warm: 0.6, none: 0.25, mirror: 1.2, tune: 1.1, weigh: 1.1, signal: 1.2, dust: 1.2, torn: 1.3 },
+  crime_scene: { uv: 1, rub: 1.2, lens: 1, fold: 0.8, ribbon: 1, warm: 0.5, none: 0.25, mirror: 0.8, tune: 1.1, weigh: 1.6, signal: 1.1, dust: 1.6, torn: 1.2 },
+  paranormal: { uv: 0.35, rub: 0.8, lens: 0.9, fold: 1.2, ribbon: 0.8, warm: 0.9, none: 0.25, mirror: 1.6, tune: 1.6, weigh: 0.9, signal: 1.5, dust: 0, torn: 1.2 },
 };
 
 /**
@@ -1392,6 +1416,9 @@ const TOOL_WEIGHT: Record<Mode, Record<RevealTool, number>> = {
  */
 export const FEATURED = [
   "uv", "glow", "heat", "mirror", "rub", "lens", "fold", "tune", "ribbon", "balance", "dial", "keys", "telephone", "cipher", "clock", "radio", "halves",
+  "signal",
+  "dust",
+  "torn",
 ] as const;
 export type Featured = typeof FEATURED[number];
 
@@ -1403,6 +1430,7 @@ export function featuredKinds(def: Pick_<RoomDefinitionV2, "objects" | "items" |
     if (i?.variant === "torch") out.add("uv");
     if (i?.archetype === "Decoder") out.add("cipher");
     if (i?.archetype === "Balance") out.add("balance");
+    if (i?.archetype === "Torn") out.add("torn");
     if (i?.kind === "half") out.add("halves");
   }
   const lamps = objects.filter((o) => o?.archetype === "Light").length;
@@ -1434,11 +1462,11 @@ export function recentWeights(recent: readonly (readonly Featured[])[] = []): Ma
 
 /** The feature each tool and each motif is. */
 const TOOL_FEATURE: Record<RevealTool, Featured> = {
-  uv: "uv", warm: "heat", mirror: "mirror", rub: "rub", lens: "lens", fold: "fold", tune: "tune", ribbon: "ribbon", weigh: "balance", none: "glow",
+  uv: "uv", warm: "heat", mirror: "mirror", rub: "rub", lens: "lens", fold: "fold", tune: "tune", ribbon: "ribbon", weigh: "balance", signal: "signal", dust: "dust", torn: "torn", none: "glow",
 };
 const MOTIF_FEATURE: Partial<Record<MotifId, Featured>> = {
   decode: "cipher", tool_reveal: "uv", room_change: "glow", warm_reveal: "heat", mirror_reveal: "mirror", rub_reveal: "rub", lens_reveal: "lens",
-  fold_reveal: "fold", tune_reveal: "tune", ribbon_reveal: "ribbon", weigh: "balance", split: "halves",
+  fold_reveal: "fold", tune_reveal: "tune", ribbon_reveal: "ribbon", weigh: "balance", split: "halves", dust: "dust", signal_reveal: "signal", torn_reveal: "torn",
 };
 /** Writing that comes up in light or heat: at most one of these per room. */
 const GLOW: MotifId[] = ["tool_reveal", "room_change", "warm_reveal"];
@@ -1550,7 +1578,9 @@ function buildCandidate(
   const budgets = Array(nThreads).fill(2);
   // A crime scene with the UV light spends two steps on what a suspect left behind (find the light, find the trace).
   const uvCase = mode === "crime_scene" && (B.tool === "uv" || B.tool === "any");
-  for (let extra = target - 1 - 2 * nThreads - (uvCase ? 2 : 0); extra > 0; extra--) {
+  // One with the fingerprint brush spends two on whose print is on something (find the brush and the cards, dust it).
+  const printCase = mode === "crime_scene" && B.tool === "dust";
+  for (let extra = target - 1 - 2 * nThreads - (uvCase ? 2 : 0) - (printCase ? 2 : 0); extra > 0; extra--) {
     const open = budgets.map((b, i) => (b < 4 ? i : -1)).filter((i) => i >= 0);
     if (!open.length) break;
     budgets[open[Math.floor(rng() * open.length)]]++;
@@ -1564,6 +1594,7 @@ function buildCandidate(
 
   const positionOwner: number[] = [];   // ritual: the thread whose card gives each position
   let partial: Evidence | undefined;    // crime scene: the alibi that needs the narrowed time of death
+  let byPrint: { options: AccuseOption[]; right: number; slot: string } | undefined;   // crime scene: suspects told apart by a print
   let finale: FinaleDef;
   let answer: string;
   let submit: ControlDomain;
@@ -1603,7 +1634,8 @@ function buildCandidate(
     // with the UV light, a document to set against what the light finds on the photo (footprints of
     // another size and sole, fingerprints of another pattern, a threat in another hand).
     const alibis = B.sample(ALIBIS, 1);
-    partial = partialEvidence(B.pick(PARTIAL_ALIBIS));
+    // (With the fingerprint brush, the print names the suspect: no alibis, so no partial one.)
+    partial = printCase ? undefined : partialEvidence(B.pick(PARTIAL_ALIBIS));
     // (Only a kind of trace the photos have room for: footprints need clear floor, prints a hard surface.)
     const fits = (["footprints", "prints", "writing"] as const).filter((k) => B.pool.some((b) => B.fitTrace(k, b)));
     const versus = uvCase && fits.length ? versusTrace(fits, rng, B.pick) : undefined;
@@ -1621,8 +1653,8 @@ function buildCandidate(
         return { id: B.freshId("smx"[i]), name };
       });
       const right = rint(3);
-      const ruledOut = options.flatMap((o, j) => j === right ? [] : [B.slot("option", o.id, o.name, pool[j].meta())]);
-      return { options, ruledOut, slot: B.slot("option", options[right].id, options[right].name, undefined, ruledOut) };
+      const ruledOut = i === 0 && printCase ? [] : options.flatMap((o, j) => j === right ? [] : [B.slot("option", o.id, o.name, pool[j].meta())]);
+      return { options, ruledOut, right, slot: B.slot("option", options[right].id, options[right].name, undefined, ruledOut) };
     });
     const evidence = dims.flatMap((d) => d.ruledOut);
     dealt(evidence.length).forEach((t, k) => outputs[t].push(evidence[k]));
@@ -1631,6 +1663,7 @@ function buildCandidate(
     submit = { kind: "accusation" };
     finaleHint = `At the ${exit.inv.label}, accuse {{${dims[0].slot}}}. Motive: {{${dims[1].slot}}}. Method: {{${dims[2].slot}}}.`;
     finaleHow = "Cross off every suspect, motive and method the evidence rules out; read each alibi against the latest word on when the death happened. One of each is left.";
+    if (printCase) byPrint = { options: dims[0].options, right: dims[0].right, slot: dims[0].slot };
   } else {
     const length = 3;
     // Each fragment says where its offering may or may not go; only together do they fix the order.
@@ -1664,6 +1697,15 @@ function buildCandidate(
     if (!found) return "no room on the photos for what the suspect left";
     B.slots[name] = { ...B.slots[name], match: { trace: found.trace.id, shows: v.shows, words: v.words } };
     ends.push(found.step);
+  }
+
+  // Crime scene, with the fingerprint brush: whose print is on the thing answers who (puzzles/prints.ts).
+  if (byPrint) {
+    const found = dustSuspects(B, byPrint.options, byPrint.right, Math.floor(rng() * nThreads));
+    if (!found) return "nothing smooth to dust for the suspects' prints";
+    B.slots[byPrint.slot] = { ...B.slots[byPrint.slot], from: found.from };
+    ends.push(...found.ends);
+    finaleHow = `Whose print is on the ${found.surface} answers who; cross off every motive and method the evidence rules out. One of each is left.`;
   }
 
   // Crime scene: the fact that narrows the time of death goes on another card of the evidence, so the
@@ -1865,7 +1907,8 @@ function buildCandidate(
 export function analyzeInventory(inventory: InventoryObject[]): { usable: InventoryObject[]; exit: InventoryObject | null; interactive: number } {
   const usable = usableObjects(inventory);
   const exit = chooseExit(usable);
-  const interactive = usable.filter((o) => o !== exit && hostableArchetypes(o).some((h) => h.archetype !== "Door")).length;
+  // (A thing that could only signal, a candle, carries no thread of its own: it counts as it always did.)
+  const interactive = usable.filter((o) => o !== exit && hostableArchetypes(o).some((h) => h.archetype !== "Door" && h.archetype !== "Signal")).length;
   return { usable, exit, interactive };
 }
 

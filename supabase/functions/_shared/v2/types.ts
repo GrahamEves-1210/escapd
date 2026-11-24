@@ -106,6 +106,25 @@ export interface ItemDef {
   variant?: string;
   controls?: ControlDef[];             // e.g. the decoder's offset ring
   card?: Id;                           // what examining it shows
+  /** A torn photograph's piece, or the print put back together (archetype Torn): the app draws it (puzzles/torn.ts). */
+  torn?: TornLook;
+}
+
+/**
+ * A torn photograph, as the app draws it: an old print of part of one of the room's photos (`frame`, photo
+ * fractions), torn along the lines its `seed` gives (puzzles/torn.ts tearPrint) into `of` pieces; `piece`:
+ * which one this is (absent: the whole print, taped back together). On its front, somebody's ink (`ink`: a
+ * ring round it, a cross on it) marks one room object on that photo (`mark`). Public: the marked thing is
+ * where the writing on the back is used, as a photograph's object is (shown.ts); the writing is the print's card.
+ */
+export interface TornLook {
+  seed: number;
+  of: number;
+  piece?: number;
+  photo: number;
+  frame: Rect;
+  mark: Id;
+  ink: "ring" | "cross";
 }
 
 /**
@@ -115,10 +134,14 @@ export interface ItemDef {
  *               round that object's box); the text is what is written on its back;
  *   mirrored    writing set down back to front (the app draws it reversed); the text may be empty;
  *   inscribed   the text is stamped or engraved on the thing itself (a weight, a ring, a lid), drawn on it.
+ *   prints      a print on file (puzzles/prints.ts): a ten-print card, or a labelled thing with a print on it (a
+ *               calling card, a coaster). Its first line is the name written on it, its last line the print's
+ *               code ("loop right scar 4821"), which the app draws as an inked impression; any line between is
+ *               what else is written there (a number in pencil).
  * A card with no look is writing on paper. Either way the text is only what is literally written or
  * printed on the thing: what it is and what it looks like, the app shows.
  */
-export const CARD_LOOKS = ["impression", "photo", "mirrored", "inscribed"] as const;
+export const CARD_LOOKS = ["impression", "photo", "mirrored", "inscribed", "prints"] as const;
 export type CardLook = typeof CARD_LOOKS[number];
 
 /**
@@ -135,8 +158,15 @@ export type CardLook = typeof CARD_LOOKS[number];
  *   ribbon  a typewriter ribbon spool, pulled out: the last line typed is on it. The card's text is that
  *           line as typed, left to right ("Never the first: what holds the light."); the app draws it on
  *           the ribbon in mirror image, right to left.
+ *   dust    a latent print on a smooth thing in the room (the card's `object`), brushed with powder until it
+ *           shows and lifted with tape. The card's text is exactly the print's {{slot}} (a print code, see
+ *           look "prints"); the app draws the print coming up where the brush has been.
+ *   signal  something in the room (a lamp switched on, a candle lit, a crooked picture set straight) pulses
+ *           in groups, a long dark pause between rounds: the counts are a three-wheel lock's digits. The
+ *           card's text is exactly the code's {{slot}}; the app plays it on the photo over the source (the
+ *           room's one Signal object) and never shows it as writing (puzzles/signal.ts).
  */
-export const REVEALS = ["heat", "mirror", "rub", "lens", "fold", "tune", "ribbon"] as const;
+export const REVEALS = ["heat", "mirror", "rub", "lens", "fold", "tune", "ribbon", "dust", "signal"] as const;
 export type Reveal = typeof REVEALS[number];
 
 export interface CardDef {
@@ -150,7 +180,7 @@ export interface CardDef {
    * {{slot}}, a key's cuts bow to tip ("20313", depths 0-3), and the app draws the impression from it.
    */
   look?: CardLook;
-  /** look "photo": the room object the photograph shows (never a UV trace). */
+  /** look "photo": the room object the photograph shows (never a UV trace); reveal "dust": what the print was lifted from. */
   object?: Id;
 }
 
@@ -185,7 +215,9 @@ export type SlotKind =
   | "time" | "freq" | "page" | "offset" | "digits" | "letters" | "symbols" | "cipher"
   | "option" | "object" | "code"
   // A telephone number (dialled on a rotary telephone).
-  | "phone";
+  | "phone"
+  // A fingerprint's code, drawn (puzzles/prints.ts): a lifted print, compared with the prints on file.
+  | "print";
 
 /**
  * Where a ritual fragment says its offering goes (paranormal), relative to a three-offering order:
@@ -229,6 +261,11 @@ export interface SlotValue {
   match?: TraceMatch;
   /** An order learned on a balance (the item's id): known once the weighings done there settle it. Never on a card. */
   weigh?: Id;
+  /**
+   * What is on the print card whose print matches a lifted one (puzzles/prints.ts): the card id of that lift.
+   * Its card is in hand from the start, but what it says counts only once the lift is in the casebook too.
+   */
+  lifted?: Id;
 }
 
 /** A literal or a slot reference. Minted answers are always slots. */
@@ -284,7 +321,13 @@ export type MotifId =
   // A music box cranked (its run of notes is a lock's order); a typewriter ribbon pulled out (the last line typed).
   | "tune_reveal" | "ribbon_reveal"
   // Three found weights compared on a small balance: their order, heaviest first, is a lock's.
-  | "weigh";
+  | "weigh"
+  // A latent print dusted up on something in the room, lifted, and matched by eye against three prints on file.
+  | "dust"
+  // Something in the room set going (a lamp, a candle, a crooked frame) pulses a lock's code in counted groups.
+  | "signal_reveal"
+  // A photograph torn into pieces found apart, joined edge to edge: its back's writing reads, its ink marks a thing.
+  | "torn_reveal";
 
 export interface StepDef {
   id: Id;

@@ -9,7 +9,8 @@
 //   nothing pops, bursts or sounds for it. And a thing's own card (what it
 //   is, what's written on it) never arrives as a note beside the thing: the
 //   thing is there to be picked up and looked at; its card is read by
-//   examining it, or in the casebook.
+//   examining it, or in the casebook. Nor does the room's signal: its card is
+//   the counts the app plays on the photo (play2/signal), never a note.
 // - withoutTraceReports: the casebook's cards without a trace's report. A
 //   report says what a trace means ("Fingerprint report: ...not the
 //   gardener's"); the trace itself is the evidence. The one card a trace may
@@ -36,11 +37,15 @@ function traceAimedAt(objects: Objects, action: Action): TraceSpec | undefined {
  * note that is only a held thing's own card (the casebook keeps its own list of all of them). Everything else
  * is as the engine gave it; a result with nothing to drop is returned as it is.
  */
-export function quietResult<R extends ActionResult | null>(def: { objects: Objects; items?: Items } | null | undefined, action: Action, result: R): R {
+export function quietResult<R extends ActionResult | null>(
+  def: { objects: Objects; items?: Items; cards?: readonly { id: string; reveal?: string }[] } | null | undefined, action: Action, result: R,
+): R {
   if (!result) return result;
   const atTrace = def ? traceAimedAt(def.objects, action) !== undefined : false;
   const ofItem = new Set((def?.items ?? []).flatMap((i) => (i.card ? [i.card] : [])));
-  const kept = result.effects.filter((e) => e.do !== "beat" && !(e.do === "show_card" && (atTrace || ofItem.has(e.card))));
+  // The room's signal (a lamp's flicker, a frame's knocks) is played on the photo, never handed over as a note.
+  const signal = new Set((def?.cards ?? []).flatMap((c) => (c.reveal === "signal" ? [c.id] : [])));
+  const kept = result.effects.filter((e) => e.do !== "beat" && !(e.do === "show_card" && (atTrace || ofItem.has(e.card) || signal.has(e.card))));
   return kept.length === result.effects.length ? result : { ...result, effects: kept };
 }
 

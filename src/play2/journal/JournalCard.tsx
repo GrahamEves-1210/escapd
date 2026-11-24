@@ -16,9 +16,11 @@ import { rand, UV, type HandType, type JournalPalette } from "./palette";
 import { Scrap, softShadow, Tape } from "./Paper";
 import { KeyImpression } from "../mechanisms/gadgets/KeyArt";
 import { isBitting } from "../mechanisms/gadgets/keys";
-import { useCardDef } from "../shown";
+import { useCardDef, useShown } from "../shown";
 import { LETTER_FONT } from "@/theme/payoff";
+import { PrintCard, printCardOf } from "./PrintCard";
 import { photoOf, Snapshot } from "./Snapshot";
+import { tornOfCard, TornSnapshot } from "./TornPrint";
 import { Thing, thingOf } from "./Thing";
 
 export interface CardLike {
@@ -92,7 +94,11 @@ export function Written({ text, style, color, testID }: { text: string; style: o
 export function JournalCard({ card, palette: p, hand, index, large = false, testID }: Props) {
   const def = useCardDef(card.id);
   const photo = photoOf(card, def);
-  const thing = photo ? null : thingOf(card, def?.look);
+  const shown = useShown();
+  const torn = tornOfCard(shown, card.id);
+  // A fingerprint (lifted, or on file): drawn, never written (journal/PrintCard).
+  const print = photo ? null : printCardOf(card, def, shown.genre);
+  const thing = photo || print ? null : thingOf(card, def?.look);
   const { look, subject } = lookOf(card);
   const rot = tilt(card.id, index);
   const scale = large ? 1.18 : 1;
@@ -119,10 +125,16 @@ export function JournalCard({ card, palette: p, hand, index, large = false, test
   if (photo) {
     return (
       <View testID={testID} style={large ? styles.snapLarge : styles.snapRow}>
-        <Snapshot object={photo.object} back={photo.back} width={large ? 270 : 180} rotate={large ? -2 : rot * 1.4} mount={large ? "none" : "corners"} testID={`snapshot-${card.id}`} />
+        {torn ? (
+          // A torn photograph's print, taped back together (journal/TornPrint).
+          <TornSnapshot look={torn} back={photo.back} width={large ? 270 : 180} rotate={large ? -2 : rot * 1.4} testID={`snapshot-${card.id}`} />
+        ) : (
+          <Snapshot object={photo.object} back={photo.back} width={large ? 270 : 180} rotate={large ? -2 : rot * 1.4} mount={large ? "none" : "corners"} testID={`snapshot-${card.id}`} />
+        )}
       </View>
     );
   }
+  if (print) return <PrintCard card={card} info={print} palette={p} hand={hand} large={large} testID={testID} />;
   // A thing (a weight, a ring, a blank letter): itself, on a card of its own, what's stamped or engraved on it drawn there.
   if (thing) {
     return (

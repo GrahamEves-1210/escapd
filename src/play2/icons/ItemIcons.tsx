@@ -67,6 +67,7 @@ export const ItemIcons = {
   weight: make("weight"),
   musicBox: make("musicBox"),
   ribbon: make("ribbon"),
+  brush: make("brush"),
 } satisfies Record<string, ItemGlyph>;
 
 /** What an icon in the tray draws at, as a share of its tile (each picture is its thing edge to edge, less a hair for its line). */

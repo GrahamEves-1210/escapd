@@ -41,7 +41,9 @@ function knownSlots(state: PlayState, secret: RoomSecretV2, cardSlots: Map<strin
   const known = new Set<string>();
   // A document that rules its suspect out only against a trace says nothing until that trace has been seen.
   const compared = (name: string) => { const m = secret.slots[name]?.match; return !m || state.objects[m.trace]?.revealed === true; };
-  for (const c of state.cards) for (const s of cardSlots.get(c) ?? []) if (compared(s)) known.add(s);
+  // What a print on file says counts once the print it matches has been lifted (puzzles/prints.ts).
+  const lifted = (name: string) => { const l = secret.slots[name]?.lifted; return !l || state.cards.includes(l); };
+  for (const c of state.cards) for (const s of cardSlots.get(c) ?? []) if (compared(s) && lifted(s)) known.add(s);
   // An order learned on a balance is known once the weighings made there settle it.
   for (const [name, s] of Object.entries(secret.slots)) if (s.weigh && state.items[s.weigh]?.settled === true) known.add(name);
   for (let grew = true; grew;) {
@@ -296,8 +298,10 @@ export function finaleLogic(def: RoomDefinitionV2, secret: RoomSecretV2): string
     answer.from.forEach((name, i) => {
       const dim = secret.slots[name];
       const options = lists[i] ?? [];
-      const ruled = new Set((dim?.from ?? []).map((n) => secret.slots[n]).filter((s) => s && !s.from && s.kind === "option").map((s) => s.value));
-      const left = options.filter((o) => !ruled.has(o.id)).map((o) => o.id);
+      const ruled = new Set((dim?.from ?? []).map((n) => secret.slots[n]).filter((s) => s && !s.from && s.kind === "option" && !s.lifted).map((s) => s.value));
+      // A suspect named by a print (puzzles/prints.ts) is the one left, whatever else is ruled out.
+      const named = (dim?.from ?? []).map((n) => secret.slots[n]).filter((s) => s && !s.from && s.kind === "option" && s.lifted).map((s) => s.value);
+      const left = options.filter((o) => (named.length ? named.includes(o.id) : !ruled.has(o.id))).map((o) => o.id);
       if (left.length !== 1 || left[0] !== dim?.value) errors.push(`accusation: the evidence leaves ${left.length} options in question ${i + 1}, not exactly the answer`);
       // A document that rules its suspect out only against a trace: the trace is in the room, a required step
       // lights it, and it differs from the document in everything the document states.
