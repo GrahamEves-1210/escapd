@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import Animated, {
-  Easing, ReduceMotion, useAnimatedStyle, useFrameCallback, useSharedValue, withSequence, withSpring, withTiming, type FrameInfo, type SharedValue,
+  Easing, ReduceMotion, useAnimatedStyle, useFrameCallback, useSharedValue, withDelay, withSequence, withSpring, withTiming, type FrameInfo, type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import type { ActionResult } from "@/engine/v2";
@@ -41,6 +41,9 @@ export const CARRY = {
   snapMs: 260,
 } as const;
 
+/** How long a refused try holds it there before it heads home (ms): a jiggle in a keyhole, a thing set down. */
+export const REFUSE = { jiggleMs: 640, setMs: 460 } as const;
+
 /** The lean for a horizontal speed (points/second): into the motion, clamped. */
 export function tiltFor(vx: number): number {
   "worklet";
@@ -65,6 +68,8 @@ export interface Carry {
   lift: SharedValue<number>;
   /** The snap's squeeze (1 normally). */
   shrink: SharedValue<number>;
+  /** A turn of its own on top of the lean (degrees): a key jiggled in a lock that won't turn, or turned in one that does. */
+  wiggle: SharedValue<number>;
   fade: SharedValue<number>;
   /** What's carried (an item id; "" when nothing is). */
   id: SharedValue<string>;
@@ -77,8 +82,13 @@ export interface Carry {
   release: () => void;
   /** Back to its home (or a new home, measured since). */
   home: (x?: number, y?: number) => void;
-  /** Down into a target (window points), then home (or a new home), or gone. */
-  snap: (x: number, y: number, then: "home" | "vanish", homeAt?: () => Promise<{ x: number; y: number } | null>) => void;
+  /** Down into a target (window points), then home (or a new home), or gone ("turn": a key, turned in its lock first). */
+  snap: (x: number, y: number, then: "home" | "vanish" | "turn", homeAt?: () => Promise<{ x: number; y: number } | null>) => void;
+  /**
+   * Tried there and nothing came of it (window points): "jiggle", into the keyhole, worked side to side and
+   * drawn back out; "set", laid down a moment and picked back up. Then home. Reduced motion: it fades home.
+   */
+  refuse: (x: number, y: number, how: "jiggle" | "set", homeAt?: () => Promise<{ x: number; y: number } | null>) => void;
   /** Straight home, no flight (the view it was over has gone). */
   reset: () => void;
 }
@@ -90,7 +100,7 @@ export function useCarry(onSettled: () => void): Carry {
   const ox = useSharedValue(0), oy = useSharedValue(0);
   const tilt = useSharedValue(0), vt = useSharedValue(0);
   const k = useSharedValue<number>(CARRY.follow.k), c = useSharedValue<number>(CARRY.follow.c);
-  const lift = useSharedValue(0), shrink = useSharedValue(1), fade = useSharedValue(1);
+  const lift = useSharedValue(0), shrink = useSharedValue(1), fade = useSharedValue(1), wiggle = useSharedValue(0);
   const id = useSharedValue("");
   const phase = useSharedValue(IDLE);
 
@@ -172,6 +182,7 @@ export function useCarry(onSettled: () => void): Carry {
       lift.set(reduced ? 0 : withSpring(1, { mass: 1, damping: 26, stiffness: 260 }));
       shrink.set(1);
       fade.set(1);
+      wiggle.set(0);
       scheduleOnRN(wake);
     };
     const move = (fingerX: number, fingerY: number) => {
@@ -216,6 +227,7 @@ export function useCarry(onSettled: () => void): Carry {
       phase.set(HOME);
       lift.set(withSpring(0, { mass: 1, damping: 26, stiffness: 190 }));
       shrink.set(withSpring(1, { mass: 1, damping: 22, stiffness: 240 }));
+      wiggle.set(withTiming(0, { duration: 160 }));
       wake();
     };
     const vanish = () => {
@@ -226,12 +238,12 @@ export function useCarry(onSettled: () => void): Carry {
         if (phase.get() === GONE) finish();
       }));
     };
-    const snap = (atX: number, atY: number, then: "home" | "vanish", homeAt?: () => Promise<{ x: number; y: number } | null>) => {
+    const snap = (atX: number, atY: number, then: "home" | "vanish" | "turn", homeAt?: () => Promise<{ x: number; y: number } | null>) => {
       if (timer.current) clearTimeout(timer.current);
       tx.set(atX);
       ty.set(atY);
       if (reduced) {
-        if (then === "vanish") vanish();
+        if (then !== "home") vanish();
         else if (homeAt) homeAt().then((r) => home(r?.x, r?.y));
         else home();
         return;
@@ -242,24 +254,57 @@ export function useCarry(onSettled: () => void): Carry {
       // Down into it, a quick settle.
       lift.set(withTiming(0, { duration: 160 }));
       shrink.set(withSequence(withTiming(0.62, { duration: 150, easing: Easing.out(Easing.cubic) }), withSpring(0.74, { mass: 1, damping: 9, stiffness: 320 })));
+      // A key that fits: it turns a quarter in the lock, and stays there.
+      if (then === "turn") wiggle.set(withDelay(CARRY.snapMs - 60, withTiming(90, { duration: 200, easing: Easing.inOut(Easing.quad) })));
       timer.current = setTimeout(() => {
         timer.current = null;
-        if (then === "vanish") vanish();
+        if (then !== "home") vanish();
         else if (homeAt) homeAt().then((r) => home(r?.x, r?.y));
         else home();
-      }, CARRY.snapMs);
+      }, then === "turn" ? CARRY.snapMs + 220 : CARRY.snapMs);
+    };
+    const refuse = (atX: number, atY: number, how: "jiggle" | "set", homeAt?: () => Promise<{ x: number; y: number } | null>) => {
+      if (timer.current) clearTimeout(timer.current);
+      const back = () => {
+        timer.current = null;
+        if (homeAt) homeAt().then((r) => home(r?.x, r?.y));
+        else home();
+      };
+      if (reduced) {
+        back();
+        return;
+      }
+      tx.set(atX);
+      ty.set(atY);
+      aim(CARRY.snap);
+      phase.set(SNAP);
+      wake();
+      const t = (to: number, duration: number) => withTiming(to, { duration, easing: Easing.inOut(Easing.quad) });
+      if (how === "jiggle") {
+        // In: down into the keyhole, a little smaller; worked side to side; it won't go.
+        lift.set(withTiming(0.15, { duration: 150 }));
+        shrink.set(withTiming(0.8, { duration: 150, easing: Easing.out(Easing.cubic) }));
+        wiggle.set(withDelay(170, withSequence(t(-20, 70), t(17, 90), t(-14, 85), t(10, 80), t(0, 70))));
+        timer.current = setTimeout(back, REFUSE.jiggleMs);
+        return;
+      }
+      // Set down: its shadow comes in under it, a settle, a pause; then lifted again.
+      lift.set(withTiming(0, { duration: 170, easing: Easing.out(Easing.quad) }));
+      shrink.set(withSequence(withTiming(0.94, { duration: 150 }), withSpring(1, { mass: 0.6, damping: 10, stiffness: 300 })));
+      wiggle.set(withSequence(t(-4, 120), t(0, 160)));
+      timer.current = setTimeout(back, REFUSE.setMs);
     };
     const reset = () => {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
       x.set(hx.get()); y.set(hy.get()); vx.set(0); vy.set(0); tilt.set(0); vt.set(0);
-      lift.set(0); shrink.set(1); fade.set(1);
+      lift.set(0); shrink.set(1); fade.set(1); wiggle.set(0);
       phase.set(IDLE);
       id.set("");
       settled();
     };
-    return { x, y, hx, hy, tx, ty, tilt, lift, shrink, fade, id, phase, grab, move, release, home, snap, reset };
-  }, [x, y, vx, vy, hx, hy, tx, ty, ox, oy, tilt, vt, k, c, lift, shrink, fade, id, phase, reduced, wake, settled]);
+    return { x, y, hx, hy, tx, ty, tilt, lift, shrink, wiggle, fade, id, phase, grab, move, release, home, snap, refuse, reset };
+  }, [x, y, vx, vy, hx, hy, tx, ty, ox, oy, tilt, vt, k, c, lift, shrink, wiggle, fade, id, phase, reduced, wake, settled]);
 }
 
 /**
@@ -273,7 +318,7 @@ export function CarryBody({ carry, size, origin, grow = CARRY.grow, style, child
 }) {
   const theme = useModeTheme();
   // Only the shared values go to the UI thread (never the carry's JS-side functions).
-  const { x, y, hx, hy, fade, tilt, lift, shrink } = carry;
+  const { x, y, hx, hy, fade, tilt, lift, shrink, wiggle } = carry;
   const ox = origin?.x ?? 0, oy = origin?.y ?? 0, free = origin !== null;
   const place = useAnimatedStyle(() => {
     const dx = free ? x.get() - ox - size / 2 : x.get() - hx.get();
@@ -281,7 +326,7 @@ export function CarryBody({ carry, size, origin, grow = CARRY.grow, style, child
     return { opacity: fade.get(), transform: [{ translateX: dx }, { translateY: dy }] };
   });
   const body = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${tilt.get()}deg` }, { scale: (1 + lift.get() * grow) * shrink.get() }],
+    transform: [{ rotate: `${tilt.get() + (wiggle?.get() ?? 0)}deg` }, { scale: (1 + lift.get() * grow) * shrink.get() }],
   }));
   // The shadow drops away as it lifts, softer and wider; it doesn't lean.
   const shadow = useAnimatedStyle(() => {

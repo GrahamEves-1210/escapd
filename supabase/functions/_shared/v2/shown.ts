@@ -9,7 +9,7 @@
 import type { CardDef, Effect, Id, ObjectDef, RoomDefinitionV2, RoomSecretV2, Rule, Value } from "./types.ts";
 
 /** The control that opens a container archetype (planner CONTAINER_CONTROL). */
-const OPENED_BY: Record<string, string> = { Drawer: "open", LiftUnder: "lifted", FrameTilt: "tilted" };
+const OPENED_BY: Record<string, string> = { Drawer: "open", LiftUnder: "lifted", FrameTilt: "tilted", Peek: "seen", Moved: "home" };
 
 const refs = (text: string): string[] => [...text.matchAll(/\{\{([a-z0-9_]+)\}\}/g)].map((m) => m[1]);
 

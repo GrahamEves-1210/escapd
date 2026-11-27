@@ -34,6 +34,7 @@ import { Ambient, CarLight } from "./fx/Ambient";
 import { Burst } from "./fx/Burst";
 import type { BurstEvent } from "./fx/useCelebrate";
 import { SignalGlow, SignalPunch, SignalShake, type StageSignal } from "./signal/SignalFx";
+import { MovedArt, MovedHandle, onLying, useMovedDrag, type StageMoved } from "./moved/MovedLayer";
 
 export interface StageObject {
   id: string;
@@ -42,6 +43,8 @@ export interface StageObject {
   /** The object's outline from its definition (photo fractions), when the room has one; else traced here. Its sparkles sit along it. */
   outline?: { x: number; y: number }[];
   seen: boolean;
+  /** Opened and emptied (a drawer, a cushion, a lock): nothing more to it, so it catches no light. */
+  spent?: boolean;
 }
 
 export interface StageProps {
@@ -87,6 +90,8 @@ export interface StageProps {
   onReady?: () => void;
   /** The room's signal, when its source is on this photo and going: drawn over the source (signal/SignalFx). */
   signal?: StageSignal | null;
+  /** The room's moved thing, when it is on this photo: drawn where it was put, picked up and put back here (moved/MovedLayer). */
+  moved?: StageMoved | null;
   accessibilityLabel: string;
 }
 
@@ -103,7 +108,7 @@ export function hitTest(objects: readonly StageObject[], x: number, y: number): 
 
 export function Stage({
   source, cacheKey, genre, objects, overlays, patch, glints, assist, onLook, onPage, accessibilityLabel,
-  uv = false, marks = [], traces = [], onTrace, onHover, onFrame, focus = null, beam, enter = 0, burst = null, onReady, signal = null,
+  uv = false, marks = [], traces = [], onTrace, onHover, onFrame, focus = null, beam, enter = 0, burst = null, onReady, signal = null, moved = null,
 }: StageProps) {
   const theme = useModeTheme();
   const { reducedMotion } = useTheme();
@@ -196,6 +201,11 @@ export function Stage({
   // tap on a trace the light has found looks at it too (it isn't an object to drag the magnifier onto
   // only): one it hasn't found yet, the light is pointed at and finds.
   const tapped = (x: number, y: number) => {
+    // What a moved thing had been put over, uncovered: a tap there looks at it.
+    if (moved && onLying(moved, x, y)) {
+      moved.onOpen();
+      return;
+    }
     const t = tapTrace(traces, x, y, uv);
     if (t && "look" in t) onLook(t.look);
     else if (t) onTrace?.(t.find);
@@ -252,6 +262,7 @@ export function Stage({
   }, [slide, slideIn]);
   const slideStyle = useAnimatedStyle(() => ({ opacity: slideIn.get(), transform: [{ translateX: slide.get() }] }));
   const gesture = useCompetingGestures(pan, tap);
+  const drag = useMovedDrag(moved, W, H);
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -296,6 +307,8 @@ export function Stage({
             ) : null}
             {/* A knocking frame: its patch of the photo swings on its nail. */}
             {signal?.variant === "frame" ? <SignalShake signal={signal} source={source} cacheKey={cacheKey} w={W} h={H} /> : null}
+            {/* A thing somebody moved: where it was put, its clean patch where it stands (under the dark, part of the photo). */}
+            {moved ? <MovedArt moved={moved} photo={{ source, cacheKey }} drag={drag} w={W} h={H} /> : null}
             <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
               {/* Marks the room has gained, drawn on the photo under the dark. */}
               {overlays.map((o) => (
@@ -345,7 +358,7 @@ export function Stage({
               </Pinned>
             ) : null}
             {/* One button per object for screen readers; no touch handlers, so the gestures above get every touch. */}
-            {objects.map((o) => (
+            {objects.filter((o) => o.id !== moved?.id).map((o) => (
               <View
                 key={o.id}
                 accessible
@@ -356,6 +369,8 @@ export function Stage({
                 style={[styles.a11y, { left: o.box.x * W, top: o.box.y * H, width: o.box.w * W, height: o.box.h * H }]}
               />
             ))}
+            {/* The moved thing: a long press picks it up; a screen reader's button, with "Put it back". */}
+            {moved ? <MovedHandle moved={moved} photo={{ source, cacheKey }} drag={drag} w={W} h={H} /> : null}
           </View>
         </GestureDetector>
         </Animated.View>
@@ -597,11 +612,11 @@ function Sparkles({ objects, outlines, assist, tx, ty, w, h, r, uv, clock, still
   still: boolean;
 }) {
   // Fresh objects sparkle in full; ones already looked at, faintly.
-  const signature = objects.map((o) => `${o.id}:${o.seen ? 1 : 0}:${o.box.x},${o.box.y},${o.box.w},${o.box.h}:${outlines[o.id]?.length ?? 0}`).join("|");
+  const signature = objects.map((o) => `${o.id}:${o.seen ? 1 : 0}${o.spent ? "s" : ""}:${o.box.x},${o.box.y},${o.box.w},${o.box.h}:${outlines[o.id]?.length ?? 0}`).join("|");
   const { fresh, seen } = useMemo(() => {
     const out = { fresh: [] as Seed[], seen: [] as Seed[] };
     if (w <= 0 || h <= 0) return out;
-    for (const o of objects) out[o.seen ? "seen" : "fresh"].push(...sparkleSeeds(o, outlines[o.id], w, h));
+    for (const o of objects) if (!o.spent) out[o.seen ? "seen" : "fresh"].push(...sparkleSeeds(o, outlines[o.id], w, h));
     return out;
     // The signature holds every object's id, box, seen and outline.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -13,7 +13,7 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { ref } from "@/theme/tokens";
 import { Stage, gaveNow, tryKey } from "./kit";
 import { ART, NineSlice, Sprite } from "./sprites";
-import { CLICK, WheelBank } from "./Wheels";
+import { CLICK, SLIP, WheelBank } from "./Wheels";
 import type { MechanismProps } from "./types";
 
 const SHACKLE = { w: 132, h: 46, bar: 13 };
@@ -23,10 +23,12 @@ export function CombinationLock({ target, state, onSubmit, onChange, busy, coold
   const open = state.open === true || state.locked === false;
   // Just opened (mounted afresh with the answer): the shackle springs once the last drum has seated.
   const [gave] = useState(() => open && gaveNow(tryKey(target)));
+  // Just tried and wrong: the shackle is pulled and stays (it lifts a hair and drops back in the body).
+  const [held] = useState(() => !open && gaveNow(tryKey(target)));
   return (
     <Stage width={width}>
       <View style={styles.lock}>
-        <Shackle open={open} springAt={gave ? CLICK.firstMs + domain.count * CLICK.staggerMs + 120 : null} />
+        <Shackle open={open} springAt={gave ? CLICK.firstMs + domain.count * CLICK.staggerMs + 120 : null} tug={held} />
         <View style={styles.body}>
           {/* The body: japanned iron, riveted, a brass line let into its face (stretched to fit its wheels). */}
           <NineSlice source={ART.lockBody} size={120} cap={40} />
@@ -49,9 +51,18 @@ export function CombinationLock({ target, state, onSubmit, onChange, busy, coold
 }
 
 /** The shackle: a bow of blued steel, a line of light along it. Shut, its legs are in the body; open, it has jumped and swung on its long leg. */
-function Shackle({ open, springAt }: { open: boolean; springAt: number | null }) {
+function Shackle({ open, springAt, tug = false }: { open: boolean; springAt: number | null; tug?: boolean }) {
   const { reducedMotion } = useTheme();
   const k = useSharedValue(open && (springAt === null || reducedMotion) ? 1 : 0);
+  // Pulled on a wrong code: up the little its legs allow, and back down with a clunk.
+  const pull = useSharedValue(0);
+  useEffect(() => {
+    if (!tug || reducedMotion) return;
+    pull.set(withDelay(SLIP.firstMs, withSequence(
+      withTiming(1, { duration: 80, easing: Easing.out(Easing.quad), reduceMotion: ReduceMotion.Never }),
+      withSpring(0, { mass: 0.5, damping: 7, stiffness: 420, reduceMotion: ReduceMotion.Never }),
+    )));
+  }, [tug, reducedMotion, pull]);
   useEffect(() => {
     if (!open) {
       k.set(0);
@@ -66,7 +77,7 @@ function Shackle({ open, springAt }: { open: boolean; springAt: number | null })
       withSpring(1, { mass: 0.6, damping: 8, stiffness: 380, reduceMotion: ReduceMotion.Never }),
     )));
   }, [open, springAt, reducedMotion, k]);
-  const style = useAnimatedStyle(() => ({ transform: [{ translateY: -k.get() * 10 }, { rotate: `${k.get() * 13}deg` }] }));
+  const style = useAnimatedStyle(() => ({ transform: [{ translateY: -k.get() * 10 - pull.get() * 4 }, { rotate: `${k.get() * 13}deg` }] }));
   return (
     <Animated.View style={[styles.shackle, style]} pointerEvents="none" testID={open ? "mech-shackle-open" : "mech-shackle"}>
       <Sprite source={ART.lockShackle} w={BOW.w} h={BOW.h} />

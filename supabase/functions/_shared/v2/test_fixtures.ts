@@ -89,7 +89,7 @@ export function planProblems(r: PlanResult, mode: Mode): string[] {
   const m = report.metrics;
   if (m.requiredSteps < STEP_BAND.min || m.requiredSteps > STEP_BAND.max) p.push(`steps ${m.requiredSteps}`);
   // A revisit and a room change, or a reveal worked by hand (which is the room's breakthrough instead).
-  const handsOn = summary.motifs.some((x) => ["warm_reveal", "mirror_reveal", "rub_reveal", "lens_reveal", "fold_reveal", "tune_reveal", "ribbon_reveal", "weigh", "signal_reveal", "dust", "torn_reveal"].includes(x)) ||
+  const handsOn = summary.motifs.some((x) => ["warm_reveal", "mirror_reveal", "rub_reveal", "lens_reveal", "fold_reveal", "tune_reveal", "ribbon_reveal", "weigh", "signal_reveal", "dust", "torn_reveal", "moved"].includes(x)) ||
     Object.values(secret.slots).some((s) => s.match);   // a trace set against a suspect's document is one too
   if (m.revisits < 1 && !handsOn) p.push("no revisit");
   if (m.roomChanges < 1 && !handsOn) p.push("no room change");
@@ -119,7 +119,9 @@ export function planProblems(r: PlanResult, mode: Mode): string[] {
   const cards = JSON.stringify(def.cards);
   for (const [name, v] of Object.entries(secret.slots)) {
     const shown = v.text ?? v.value;
-    if (["time", "freq", "cipher", "code"].includes(v.kind) && shown.length >= 3 && cards.includes(shown)) p.push(`card text leaks {{${name}}}`);
+    // (A word code leaks only as a whole word: "ASH" inside "CASH" gives nothing away.)
+    const leaks = /^[A-Za-z]+$/.test(shown) ? new RegExp(`\\b${shown}\\b`).test(cards) : cards.includes(shown);
+    if (["time", "freq", "cipher", "code"].includes(v.kind) && shown.length >= 3 && leaks) p.push(`card text leaks {{${name}}}`);
   }
   return p;
 }

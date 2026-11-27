@@ -49,6 +49,22 @@ export interface ObjectDef {
    * the moment it's lifted), so the app lays them there before the first touch and they show as it opens.
    */
   holds?: { items: Id[]; cards: Id[] };
+  /**
+   * Somebody moved it (archetype Moved, puzzles/moved.ts): the app shows it this far from where it really
+   * stands (its box), and its box as a clean patch in the dust (or a paler patch on the wall) until the
+   * player puts it back (control `home`). Public: the player sees all of it.
+   */
+  moved?: MovedLook;
+}
+
+/**
+ * Where a moved thing is shown, from its own box: `dx`, `dy` in photo fractions (along its shelf, or onto
+ * the wrong nail), `rot` degrees clockwise (a frame hung crooked; 0 for a thing standing on something).
+ */
+export interface MovedLook {
+  dx: number;
+  dy: number;
+  rot: number;
 }
 
 export const TRACE_KINDS = ["prints", "palm", "writing", "stain", "footprints"] as const;
@@ -327,7 +343,9 @@ export type MotifId =
   // Something in the room set going (a lamp, a candle, a crooked frame) pulses a lock's code in counted groups.
   | "signal_reveal"
   // A photograph torn into pieces found apart, joined edge to edge: its back's writing reads, its ink marks a thing.
-  | "torn_reveal";
+  | "torn_reveal"
+  // One of the player's own things moved a little out of its place, over something: put back, it's uncovered.
+  | "moved";
 
 export interface StepDef {
   id: Id;

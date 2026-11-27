@@ -7,6 +7,8 @@ import { traceSiteOk } from "./traces.ts";
 import { printProblems } from "./puzzles/prints.ts";
 import { SIGNAL_CONTROL, signalCodeOk, type SignalVariant } from "./puzzles/signal.ts";
 import { tornProblems } from "./puzzles/torn.ts";
+import { peekProblems } from "./puzzles/peek.ts";
+import { movedProblems } from "./puzzles/moved.ts";
 import {
   CARD_LOOKS, type Condition, type Effect, MODES, type ObjectDef, OVERLAYS, REVEALS, type RoomDefinitionV2, type RoomSecretV2,
   TRACE_HANDS, TRACE_KINDS, TRACE_PATTERNS, TRACE_SIZES, TRACE_STAINS, TRACE_TREADS, type Trigger, type Value,
@@ -157,6 +159,9 @@ export function validateDefinition(def: RoomDefinitionV2, secret?: RoomSecretV2)
 
   // A torn photograph (puzzles/torn.ts): every piece once, of one print, its tears joined only to their partners.
   errors.push(...tornProblems(def, secret?.rules));
+  errors.push(...peekProblems(def, secret));
+  // A moved thing (puzzles/moved.ts): moved a little, in the photo, and put back it uncovers what it covered.
+  errors.push(...movedProblems(def, secret));
   if (secret) {
     errors.push(...validateSecret(def, secret, targets, cards));
     errors.push(...printProblems(def, secret));

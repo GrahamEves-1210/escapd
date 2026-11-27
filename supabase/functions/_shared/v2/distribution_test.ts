@@ -1,13 +1,13 @@
 // What cases feature, over many rooms: a varied mix, not the same UV light and cipher wheel every time.
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { type Featured, featuredKinds, planRoom, recentWeights } from "./planner.ts";
+import { type Featured, featuredKinds, PLAYABLE, planRoom, recentWeights } from "./planner.ts";
 import { BEDROOM_WITH_DOOR, FULL_15, seededRandomInt, syntheticInventory } from "./test_fixtures.ts";
 import { MODES, type MotifId } from "./types.ts";
 
 const ROOMS = 90;
 /** Writing that comes up in light or heat. */
 const GLOWS: MotifId[] = ["tool_reveal", "room_change", "warm_reveal"];
-const GADGETS: Featured[] = ["dial", "keys", "telephone", "balance", "tune", "ribbon", "signal", "dust", "torn"];
+const GADGETS: Featured[] = ["dial", "keys", "telephone", "balance", "tune", "ribbon", "signal", "dust", "torn", "peek"];
 const HANDS_ON: Featured[] = ["heat", "mirror", "rub", "lens", "fold", "tune", "ribbon", "balance", "signal", "dust", "torn"];
 
 Deno.test("distribution: at most one glowing reveal a case, UV and the cipher wheel rare, gadgets and hands-on reveals common", () => {
@@ -30,9 +30,11 @@ Deno.test("distribution: at most one glowing reveal a case, UV and the cipher wh
       count("cipher", k.includes("cipher"));
       count("gadget", k.some((x) => GADGETS.includes(x)));
       count("hands", k.some((x) => HANDS_ON.includes(x)));
+      count("peek", k.includes("peek"));
+      count("moved", k.includes("moved"));
     }
     assert(planned >= ROOMS * 0.8, `${mode}: ${planned} planned`);
-    share[mode] = Object.fromEntries(["uv", "glow", "cipher", "gadget", "hands"].map((key) => [key, (n[key] ?? 0) / planned]));
+    share[mode] = Object.fromEntries(["uv", "glow", "cipher", "gadget", "hands", "peek", "moved"].map((key) => [key, (n[key] ?? 0) / planned]));
   }
   const report = JSON.stringify(share);
   for (const mode of MODES) {
@@ -44,6 +46,10 @@ Deno.test("distribution: at most one glowing reveal a case, UV and the cipher wh
     assert(s.cipher <= 0.1, `${mode} cipher: ${report}`);
     assert(s.gadget >= (mode === "crime_scene" ? 0.3 : 0.4), `${mode} gadgets: ${report}`);
     assert(s.hands >= 0.55, `${mode} hands-on: ${report}`);
+    // A gap looked into at an angle is one hiding place among many, never the default one (measured closely below).
+    assert(s.peek <= ((PLAYABLE as readonly string[]).includes("peek") ? 0.35 : 0), `${mode} peek: ${report}`);
+    // One of the room's own things moved out of its place is a surprise, never the default (measured closely below).
+    assert(s.moved <= ((PLAYABLE as readonly string[]).includes("moved") ? 0.35 : 0), `${mode} moved: ${report}`);
   }
 });
 
@@ -86,4 +92,57 @@ Deno.test("distribution: featuredKinds reads a case from its public definition; 
   }
   const w = recentWeights([["uv", "cipher"], ["cipher", "tune"], ["lens"], ["fold"]]);
   assertEquals([w.get("uv"), w.get("cipher"), w.get("tune"), w.get("lens"), w.get("fold"), w.get("rub")], [0.25, 0.25, 0.5, 0.5, undefined, undefined]);
+});
+
+Deno.test("distribution: switched on, a peek is in about one case in five of each mode, and fewer after a peek case", () => {
+  const N = 300;
+  const share: Record<string, number> = {};
+  for (const mode of MODES) {
+    let planned = 0, peeks = 0, again = 0, againPlanned = 0;
+    for (let i = 0; i < N; i++) {
+      const inv = syntheticInventory(7000 + i, 8 + (i % 8));
+      const opts = { mode, seed: `dist-${mode}-${i}`, randomInt: seededRandomInt(i), gadgets: [...PLAYABLE, "peek" as const] };
+      const r = planRoom(inv, opts);
+      if (!r.ok) continue;
+      planned++;
+      const n = r.definition.objects.filter((o) => o.archetype === "Peek").length;
+      assert(n <= 1, `${mode} ${i}: ${n} peeks`);
+      if (n) peeks++;
+      if (i % 2) continue;
+      const next = planRoom(inv, { ...opts, recent: [["peek"]] });
+      if (!next.ok) continue;
+      againPlanned++;
+      if (next.definition.objects.some((o) => o.archetype === "Peek")) again++;
+    }
+    share[mode] = peeks / planned;
+    assert(share[mode] >= 0.14 && share[mode] <= 0.27, `${mode}: ${peeks} of ${planned}`);
+    assert(again / againPlanned < share[mode] * 0.5, `${mode}: ${again} of ${againPlanned} right after a peek case`);
+  }
+});
+
+Deno.test("distribution: switched on, a moved thing is in about one case in five of each mode, and fewer after a moved case", () => {
+  const N = 300;
+  const share: Record<string, number> = {};
+  for (const mode of MODES) {
+    let planned = 0, moved = 0, again = 0, againPlanned = 0;
+    for (let i = 0; i < N; i++) {
+      const inv = syntheticInventory(7000 + i, 8 + (i % 8));
+      const opts = { mode, seed: `dist-${mode}-${i}`, randomInt: seededRandomInt(i), gadgets: [...PLAYABLE, "moved" as const] };
+      const r = planRoom(inv, opts);
+      if (!r.ok) continue;
+      planned++;
+      const n = r.definition.objects.filter((o) => o.archetype === "Moved").length;
+      assert(n <= 1, `${mode} ${i}: ${n} moved things`);
+      if (n) moved++;
+      if (i % 2) continue;
+      const next = planRoom(inv, { ...opts, recent: [["moved"]] });
+      if (!next.ok) continue;
+      againPlanned++;
+      if (next.definition.objects.some((o) => o.archetype === "Moved")) again++;
+    }
+    share[mode] = moved / planned;
+    console.log(`moved share ${mode}: ${moved}/${planned} = ${share[mode].toFixed(3)}; right after a moved case ${again}/${againPlanned} = ${(again / againPlanned).toFixed(3)}`);
+    assert(share[mode] >= 0.14 && share[mode] <= 0.27, `${mode}: ${moved} of ${planned}`);
+    assert(again / againPlanned < share[mode] * 0.5, `${mode}: ${again} of ${againPlanned} right after a moved case`);
+  }
 });

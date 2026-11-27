@@ -30,6 +30,7 @@ import { Line, Stage, cooldownText, gaveNow, justGave, markTry, tryKey, useKept 
 import { hidden } from "./materials";
 import { ART, NineSlice, Sprite } from "./sprites";
 import { gadgetDomain, type MechanismProps } from "./types";
+import { KeyholeStar, useFitNear, useStir } from "../affordance/Near";
 
 /** The bench, in points: the lock's body, its keyway's mouth, the nail the ring hangs on. */
 const BOX = { w: 340, h: 272 };
@@ -92,6 +93,9 @@ export function KeyRing({ target, state, onSubmit, onChange, busy, cooldown, wid
   const [gave] = useState(() => gaveNow(tryKey(target)));
   const [refused] = useState(() => !open && tried >= 0 && justGave(tryKey(target)));
   const inLock = tried >= 0 && (open || refused);
+  // A key from the tray carried up to it: its keyway catches a glint and its shackle stirs (any key: keys go in locks).
+  const { ref: wayRef, onLayout: wayLaid, near: wayNear } = useFitNear("key");
+  const stir = useStir(wayNear);
 
   const fan = useSharedValue(fanned || inLock ? 1 : 0);
   const gx = useSharedValue(inLock ? HOME.x - NAIL.x : 0);
@@ -298,11 +302,20 @@ export function KeyRing({ target, state, onSubmit, onChange, busy, cooldown, wid
             </>
           ) : null}
           {pressing ? <KeyImpression bitting={pressing} width={SOAP_AT.w} style={styles.soap} /> : null}
-          <Shackle open={open} springAt={gave && !reducedMotion ? 340 : null} />
+          <Animated.View style={[styles.stir, stir]} pointerEvents="none">
+            <Shackle open={open} springAt={gave && !reducedMotion ? 340 : null} />
+          </Animated.View>
           <View style={styles.body} pointerEvents="none" {...hidden}>
             <NineSlice source={ART.lockBody} size={120} cap={40} />
           </View>
-          <View style={styles.way} pointerEvents="none"><Sprite source={GADGET.keyWay} w={WAY.w} h={WAY.h} /></View>
+          <View style={styles.way} pointerEvents="none">
+            <Sprite source={GADGET.keyWay} w={WAY.w} h={WAY.h} />
+            {open ? null : (
+              <View ref={wayRef} onLayout={wayLaid} collapsable={false} style={styles.wayGlint}>
+                <KeyholeStar near={wayNear} size={26} />
+              </View>
+            )}
+          </View>
         </View>
       </View>
       <Line text={waiting && !open ? waiting : " "} tone="stamp" testID="mech-status" />
@@ -373,6 +386,9 @@ const styles = StyleSheet.create({
   hoop: { zIndex: 3, position: "absolute", left: RING.px - 22, top: RING.py - 22 },
   shackle: { position: "absolute", left: BODY.x + (BODY.w - SHACKLE.w) / 2, top: BODY.y - SHACKLE.h + 13, transformOrigin: "88% 100%" },
   body: { position: "absolute", left: BODY.x, top: BODY.y, width: BODY.w, height: BODY.h },
-  way: { position: "absolute", left: WAY.x, top: WAY.y },
+  way: { position: "absolute", left: WAY.x, top: WAY.y, width: WAY.w, height: WAY.h },
+  wayGlint: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
+  // The shackle's own box is placed inside this (it's absolute): this only carries the stir.
+  stir: { ...StyleSheet.absoluteFill },
   soap: { position: "absolute", left: SOAP_AT.x, top: SOAP_AT.y },
 });

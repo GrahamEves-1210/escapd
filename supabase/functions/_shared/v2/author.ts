@@ -31,6 +31,7 @@ import {
 } from "./types.ts";
 import { BRIEF_MAX } from "./validate.ts";
 import { TORN_WORD } from "./puzzles/torn.ts";
+import { peekWhere } from "./puzzles/peek.ts";
 
 export const AUTHOR_OUTPUT_TOKENS = 8_000;
 export const AUTHOR_THINKING_BUDGET = 1_024;
@@ -298,7 +299,11 @@ export function caseChain(def: RoomDefinitionV2, secret: RoomSecretV2): string {
       case "open": return `open ${t}`;
       case "lifted": return `lift ${t}`;
       case "tilted": return `tilt ${t}`;
+      // A peek (puzzles/peek.ts): looked into at an angle, the phone tilted.
+      case "seen": return `look ${peekWhere(objById.get(target)?.variant, objById.get(target)?.label ?? target)}`;
       case "taken": return `take ${t}`;
+      // A moved thing (puzzles/moved.ts): put back where it really stands, which uncovers what it was moved over.
+      case "home": return `put ${t} back where it belongs`;
       case "on": return `switch on ${t}`;
       case "time": return `set the hands of ${t} to ${eq}`;
       case "freq": return `tune ${t} to ${eq}`;
@@ -495,6 +500,7 @@ const MOTIF_REASONS: Partial<Record<string, string>> = {
   contain: "something hidden where it is found: say who put it there and why there",
   tune_reveal: "someone pinned a lock's order into a music box, where it passes for a tune: say whose box it was",
   ribbon_reveal: "a line was typed and the page taken away, but the ribbon kept it: say who typed it",
+  moved: "one of the room's own things was moved a little out of its place to cover something: say who moved it, when and why (never write that it was moved or where it stood on any card: the game shows it)",
   torn_reveal: "a photograph torn up and its pieces hidden apart, so its back reads only whole: say whose photograph it was, who tore it and why, and who marked it in ink",
   weigh: "three weights that look alike and are not, and a balance to tell them apart: say whose trade they belonged to",
   signal_reveal: "a lamp, a candle or a picture on the wall that, once set going, pulses a lock's code for someone to count: say who arranged it and for whom (never what it shows: the game draws the pulses on the photo)",
@@ -521,6 +527,8 @@ export function authorBrief(def: RoomDefinitionV2, secret: RoomSecretV2): string
   const objectLine = (o: ObjectDef) =>
     `${o.id} = ${o.label}${o.archetype ? ` [${o.archetype}${o.variant ? `/${o.variant}` : ""}]` : ""}${o.exit ? " [the way out]" : ""}` +
     (o.archetype === "Signal" ? " [once set going it pulses a code the game draws on the photo for the player to count: never describe, count or hint at the pulses on any card]" : "") +
+    (o.archetype === "Moved" ? " [somebody moved it a little out of its place, over something; the game shows it moved and the clean patch where it really stands, and the player puts it back by hand: never describe either on a card; a hint may say to put it back]" : "") +
+    (o.archetype === "Peek" ? ` [what it hides is wedged ${peekWhere(o.variant, o.label)}, seen only by looking along the gap at an angle: the game draws the gap and what is in it; never describe them on a card, and a hint may say to look ${peekWhere(o.variant, o.label)}]` : "") +
     (o.trace ? ` [UV trace: ${[o.trace.kind, traceLook(o), traceWhere(o, label)].filter(Boolean).join(", ")}; drawn by the game, never described on a card]` : ` (${placeOf(o)})`);
   const stepLines = secret.steps.map((s) => {
     const where = s.object ? ` at the ${label.get(s.object) ?? s.object}` : "";

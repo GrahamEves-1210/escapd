@@ -26,6 +26,8 @@ import { BRASS, GroundShadow } from "./hud/materials";
 import { TrayWells } from "./hud/Shelf";
 import { ICON_FILL, ItemIcons, type ItemGlyph } from "./icons/ItemIcons";
 import { TornPiece } from "./journal/TornPrint";
+import { fitOf } from "./affordance/fit";
+import { PairReach } from "./affordance/Near";
 
 /**
  * An icon for a held item, by what it is: a key, a note, the UV flashlight (the set in icons/art.ts). Never
@@ -263,9 +265,12 @@ function TrayIcon({ item, size, on, uv, carry, onTap, onExamine, onDragStart, on
         style={ghost}
       >
         <View ref={register} collapsable={false}>
-          <Animated.View style={lifted}>
-            <ItemFace item={item} size={size} on={on} uv={uv} />
-          </Animated.View>
+          {/* What's carried goes with it by hand (a pencil to paper, a piece to a piece): it reaches up a little. */}
+          <PairReach fit={fitOf(item)} id={id} carried={carried} size={size}>
+            <Animated.View style={lifted}>
+              <ItemFace item={item} size={size} on={on} uv={uv} />
+            </Animated.View>
+          </PairReach>
         </View>
       </Animated.View>
     </GestureDetector>

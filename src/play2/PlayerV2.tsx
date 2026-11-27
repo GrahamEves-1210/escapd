@@ -6,10 +6,10 @@
 // back rendered. When the planner can't build a v2 room from a v1 one it hands
 // back to the v1 player (`onFallback`).
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Action, ActionResult, ItemDef, ObjectDef, StateValue } from "@/engine/v2";
+import { MOVED_CONTROL, type Action, type ActionResult, type ItemDef, type ObjectDef, type StateValue } from "@/engine/v2";
 import { ModeScope, useModeTheme } from "@/game/mode";
 import { useFeedback } from "@/game/feedback";
 import { useSceneSources } from "@/game/useSceneSources";
@@ -58,6 +58,10 @@ import { Neighbours } from "./transitions/Preload";
 import { TurnLights } from "./transitions/TurnLights";
 import { ShownProvider, type RoomShown } from "./shown";
 import { isSignalCard, signalLabel, SignalContext, useSignal } from "./signal/useSignal";
+import { shownAt, stageMoved, useWarmMoved } from "./moved/useMoved";
+import { fitOf, isSpent, KEYHOLE_AT, refusalFor, refusalSaid } from "./affordance/fit";
+import { HandContext, type Hand } from "./affordance/Near";
+import { RoomAffordance, TRIED_MS, type Carried, type Tried } from "./affordance/RoomAffordance";
 
 export interface PlayerV2Props {
   roomId: string;
@@ -160,6 +164,23 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
   const [lensUp, setLensUp] = useState(false);
   const carry = useCarry(useCallback(() => setCarrying(null), []));
   const lens = useCarry(useCallback(() => setLensUp(false), []));
+  // What's in hand, as the world feels it coming (affordance/): its kind, for the room's cues and the close-up's
+  // keyholes; and a tool just tried on a bare surface, its effect playing there.
+  const [carried, setCarried] = useState<Carried | null>(null);
+  const handFit = useSharedValue("");
+  const [handPorts] = useState(() => new Map<string, { x: number; y: number }>());
+  const handTried = useSharedValue(0);
+  const handTriedFit = useSharedValue("");
+  const hand = useMemo<Hand>(
+    () => ({ fit: handFit, x: carry.x, y: carry.y, ports: handPorts, tried: handTried, triedFit: handTriedFit }),
+    [handFit, carry.x, carry.y, handPorts, handTried, handTriedFit],
+  );
+  const [tried, setTried] = useState<Tried | null>(null);
+  useEffect(() => {
+    if (!tried) return;
+    const t = setTimeout(() => setTried((was) => (was === tried ? null : was)), TRIED_MS.in + TRIED_MS.hold + TRIED_MS.out + 60);
+    return () => clearTimeout(t);
+  }, [tried]);
   // The held items' slots, measured in window points when something is let go (drops on them, the way home).
   const slotNodes = useRef(new Map<string, SlotNode>());
   const registerSlot = useCallback((id: string, node: SlotNode | null) => {
@@ -178,6 +199,8 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
   const [reveal, setReveal] = useState<ReturnType<typeof revealOf>>(null);
   // A torn photograph on the table (its print's seed): `whole`, opened the moment it became whole (it turns over).
   const [torn, setTorn] = useState<{ seed: number; whole: boolean } | null>(null);
+  // A moved thing let go on its patch whose putting back didn't go through: it goes back where it was put.
+  const [movedTries, setMovedTries] = useState(0);
   const [toasts, setToasts] = useState<string[]>([]);
   // The held item whose card is up (tapped).
   const [shown, setShown] = useState<string | null>(null);
@@ -332,9 +355,12 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
         setCatReaction({ kind: "wrong", at: Date.now() });
         cues.wrong();
         feedback.wrongCode();
+        // (Seen in the lock: its wheels slip back, its shackle stays. A screen reader is told.)
+        AccessibilityInfo.announceForAccessibility("It stays shut.");
         break;
       case "locked":
         feedback.warning();
+        AccessibilityInfo.announceForAccessibility("It's locked.");
         break;
       case "invalid":
       case "ok":
@@ -486,6 +512,8 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
     },
     found: new Set([...(state?.inventory ?? []), ...(state?.cards ?? [])]),
   }), [def, sources, scene, state?.inventory, state?.cards]);
+  // The room's moved thing, baked off its photo before she turns to it (moved/bake.ts).
+  useWarmMoved(def, roomShown.photo);
 
   if (phase.kind === "loading" || phase.kind === "fallback" || !def || !state || !scene) {
     return (
@@ -508,7 +536,10 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
   const stageObjects: StageObject[] = def.objects
     .filter((o) => o.photo_index === view && visible(o) && !o.trace)
     .map((o) => ({
-      id: o.id, box: o.box, outline: o.outline, seen: state.seen.includes(o.id),
+      // (A moved thing not yet put back is where it was put: moved/useMoved.)
+      id: o.id, ...shownAt(o, objectState(o.id)[MOVED_CONTROL] === true), seen: state.seen.includes(o.id),
+      // Opened and emptied: it stops catching the light (affordance/fit isSpent).
+      spent: isSpent(o, state, { items: (contents[o.id] ?? []).filter((c) => c.kind === "item").length }),
       // A screen reader hears the signal's counts in its source's name, and only there.
       label: signal?.active && signal.digits && signal.source.id === o.id ? signalLabel(o.label, signal.variant, signal.digits) : o.label,
     }));
@@ -531,6 +562,14 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
     .map((ov) => ({ object: ov.object, overlay: ov.overlay, box: ov.o!.box }));
 
   const source = sources.kind === "ready" ? sources.sources[view] : null;
+  // The room's moved thing on this photo: put back on its patch, what it covered is there (moved/MovedLayer).
+  const movedHere = stageMoved(def, state, contents, view);
+  const putBack = async (id: string) => {
+    const result = await act({ type: "set_control", target: id, control: MOVED_CONTROL, value: true });
+    // (Not taken: it goes back where it was put, to be tried again.)
+    if (!result || result.outcome !== "ok") setMovedTries((n) => n + 1);
+    takeAt(id, result);
+  };
   const photoKey = (i: number) => {
     const p = scene.photos[i];
     return p && "photo_id" in p ? p.photo_id : undefined;
@@ -674,15 +713,60 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
       y: clamp(frame.y + (o.box.y + o.box.h / 2) * frame.height, viewBox.y + 24, viewBox.y + viewBox.height - 24),
     };
   };
-  /** After a drop's result: snapped in (and home, or used up), or back home when nothing came of it. */
-  const settle = (itemId: string, result: ActionResult | null, at: { x: number; y: number }) => {
+  /** Where a thing's keyhole is (window points): the close-up's, as its lock measured it; in the room, on the thing in the photo. */
+  const keyholeOf = (objectId: string | undefined): { x: number; y: number } | null => {
+    if (open) return handPorts.get("key") ?? null;
+    const o = objectId ? objectById(objectId) : undefined;
+    if (!o || !frame || !viewBox) return null;
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    return {
+      x: clamp(frame.x + (o.box.x + o.box.w * KEYHOLE_AT.x) * frame.width, viewBox.x + 24, viewBox.x + viewBox.width - 24),
+      y: clamp(frame.y + (o.box.y + o.box.h * KEYHOLE_AT.y) * frame.height, viewBox.y + 24, viewBox.y + viewBox.height - 24),
+    };
+  };
+  /**
+   * A try that came to nothing, answered as the thing would (affordance/fit refusalFor): a key goes into the
+   * keyhole, is worked side to side and drawn back out; a tool does its thing on the bare surface (its light, its
+   * powder) and goes back; anything else is set down a moment and picked back up. Nothing is written; a screen
+   * reader is told.
+   */
+  const refuse = (itemId: string, at: { x: number; y: number }, onto: string | null) => {
+    const item = itemById(itemId);
+    const fit = item ? fitOf(item) : "thing";
+    const o = onto ? objectById(onto) : undefined;
+    let how = refusalFor(fit, o ?? null, o ? objectState(o.id) : undefined);
+    const hole = how === "jiggle" ? keyholeOf(onto ?? undefined) : null;
+    if (how === "jiggle" && !hole) how = "set";
+    if (how === "tool" && o && (fit === "uv" || fit === "brush")) {
+      if (!open) setTried({ id: o.id, box: o.box, fit, at: Date.now() });
+      else {
+        handTriedFit.set(fit);
+        handTried.set(handTried.get() + 1);
+      }
+    }
+    // The keyhole it was tried in stays lit while the key is worked in it.
+    if (how === "jiggle" && o && !open) setTried({ id: o.id, box: o.box, fit: "key", at: Date.now() });
+    const p = hole ?? at;
+    feedback.press();
+    if (how === "jiggle") [230, 330].forEach((ms) => setTimeout(feedback.detent, ms));
+    carry.refuse(p.x, p.y, how === "jiggle" ? "jiggle" : "set", slotHome(itemId));
+    AccessibilityInfo.announceForAccessibility(refusalSaid(how, fit));
+  };
+  /** After a drop's result: snapped in (and home, or used up), or answered where it was tried when nothing came of it. */
+  const settle = (itemId: string, result: ActionResult | null, at: { x: number; y: number }, onto: string | null = null) => {
     const how = dropOutcome(result, itemId);
     if (how === "home") {
-      sendHome(itemId);
+      // (No answer at all: it didn't go through. It just goes back.)
+      if (result) refuse(itemId, at, onto);
+      else sendHome(itemId);
       return;
     }
-    sparkleAt(at.x, at.y);
-    carry.snap(at.x, at.y, how === "vanish" ? "vanish" : "home", slotHome(itemId));
+    const item = itemById(itemId);
+    // A key that opened its lock goes into it and turns, and stays there.
+    const key = how === "vanish" && item && fitOf(item) === "key" ? keyholeOf(onto ?? undefined) : null;
+    const p = key ?? at;
+    sparkleAt(p.x, p.y);
+    carry.snap(p.x, p.y, how === "vanish" ? (key ? "turn" : "vanish") : "home", slotHome(itemId));
   };
   /**
    * A held item let go, at its centre (window points): onto another held item, fit them together; the UV
@@ -690,6 +774,9 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
    * what's under it. Anywhere else (or cancelled, x < 0) it goes back to its slot.
    */
   const dropItem = async (itemId: string, x: number, y: number, below: number) => {
+    // Let go: nothing reaches for it now.
+    handFit.set("");
+    setCarried(null);
     if (busy || x < 0) {
       sendHome(itemId);
       return;
@@ -730,7 +817,7 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
     feedback.press();
     const result = await act({ type: "use_item", item: itemId, object: target.id });
     setReveal(revealOf(def, result));
-    settle(itemId, result, target);
+    settle(itemId, result, target, target.id);
     if (open?.kind === "object") takeAt(target.id, result);
     else take(result, "room", false, { object: target.id });
   };
@@ -742,6 +829,7 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
   };
   /** The magnifier let go, at its lens: on something in the room, it snaps in and that opens; else back to its corner. */
   const dropLens = (x: number, y: number) => {
+    setCarried(null);
     const target = busy || x < 0 ? null : traceUnder(x, y) ?? objectUnder(x, y);
     if (!target) {
       lens.home();
@@ -763,7 +851,15 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
       carry={carry}
       onTap={tapItem}
       onExamine={openItem}
-      onDragStart={(id, size) => { feedback.tick(); setShown(null); setCarrying({ id, size }); }}
+      onDragStart={(id, size) => {
+        feedback.tick();
+        setShown(null);
+        setCarrying({ id, size });
+        const held = itemById(id);
+        const fit = held ? fitOf(held) : "thing";
+        handFit.set(fit);
+        setCarried(fit);
+      }}
       onDrop={dropItem}
       register={registerSlot}
       slots={HOTBAR_SLOTS}
@@ -789,6 +885,15 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
       // (A thing worked on its own sheet: the brush on a glass is dusted there, as when it's dragged.)
       setReveal(revealOf(def, result));
       if (dropOutcome(result, itemId) !== "home") sparkleAt(onto.x, onto.y);
+      else if (result) {
+        // Nothing came of it: a tool still does its thing on the bare surface; a screen reader is told.
+        const item = itemById(itemId);
+        const fit = item ? fitOf(item) : "thing";
+        const o = objectById(onto.id);
+        const how = refusalFor(fit, o ?? null, o ? objectState(o.id) : undefined);
+        if (how === "tool" && o && !open && (fit === "uv" || fit === "brush")) setTried({ id: o.id, box: o.box, fit, at: Date.now() });
+        AccessibilityInfo.announceForAccessibility(refusalSaid(how, fit));
+      }
       if (open?.kind === "object") takeAt(onto.id, result);
       else take(result, "room", false, { object: onto.id });
     });
@@ -797,6 +902,7 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
   return (
     <TapAwayView style={[styles.root, { backgroundColor: "#000000" }]} testID="v2-player" onTap={tapAway}>
       <ShownProvider value={roomShown}>
+      <HandContext.Provider value={hand}>
       {/* The game view: the room, between the HUD's top band and its hotbar. */}
       <View
         ref={viewRef}
@@ -834,6 +940,7 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
             onPage={(dir) => { setTurnDir(dir); setView((v) => (v + dir + photos) % photos); }}
             onReady={() => setReadyView(view)}
             signal={signal?.active && signal.source.photo_index === view ? signal.stage : null}
+            moved={movedHere ? { ...movedHere, attempt: movedTries, onHome: () => void putBack(movedHere.id), onOpen: () => void look(movedHere.id) } : null}
             enter={turnDir}
             burst={celebrate.stage}
             accessibilityLabel={`View ${view + 1} of ${photos}`}
@@ -894,7 +1001,7 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
             at={{ left: ref.space.sm, top: toolTop }}
             lifted={lensUp}
             carry={lens}
-            onDragStart={() => { feedback.tick(); setShown(null); setLensUp(true); }}
+            onDragStart={() => { feedback.tick(); setShown(null); setLensUp(true); setCarried("magnifier"); }}
             onDrop={dropLens}
           />
           <Flashlight at={{ left: screenW - TOOL - ref.space.sm, top: toolTop }} beamX={beam.x} beamY={beam.y} frame={frameHere} uv={uvOn} />
@@ -910,6 +1017,24 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
             />
           ) : null}
         </>
+      ) : null}
+
+      {/* What's in hand, felt by the room before it's let go: keyholes glint for a key, surfaces take a tool's
+          light or sheen; a tool tried on a bare surface still does its thing there (affordance/). */}
+      {!open && !casebook && !completed ? (
+        <RoomAffordance
+          carried={carried}
+          x={carried === "magnifier" ? lens.x : carry.x}
+          y={carried === "magnifier" ? lens.y : carry.y}
+          things={def.objects.filter((o) => o.photo_index === view && visible(o) && !o.trace)}
+          states={state.objects}
+          frame={frame}
+          origin={root}
+          top={hudTop}
+          height={viewBottom - hudTop}
+          flash={toolsOut ? flashAt : null}
+          tried={tried}
+        />
       ) : null}
 
       {!open ? (
@@ -1095,6 +1220,7 @@ function Body({ roomId, onExit, onComplete, onFallback, v2 }: PlayerV2Props & { 
           level={celebrate.screen.level} count={celebrate.screen.count} seed={celebrate.screen.seed} />
       ) : null}
 
+      </HandContext.Provider>
       </ShownProvider>
     </TapAwayView>
   );

@@ -132,7 +132,13 @@ for (const mode of ["noir", "crime_scene", "paranormal"] as const) {
     // (Its words, that is: numbers such as boxes, outlines and trace seeds can hold any digits.)
     const words = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(words) : []);
     const json = words(def).join("\n").toLowerCase();
+    // (A key ring shows every key's cuts by design: the right key hides among the decoys.)
+    const keyCuts = new Set(def.objects.flatMap((o) => {
+      const submit = (o as { submit?: { kind?: string; bittings?: string[] } }).submit;
+      return submit?.kind === "keys" ? submit.bittings ?? [] : [];
+    }));
     for (const s of Object.values(secret.slots)) {
+      if (keyCuts.has(s.value)) continue;
       if (s.kind !== "option" && s.kind !== "object" && s.value.length >= 3) assert(!json.includes(s.value.toLowerCase()), s.value);
     }
     if (mode === "crime_scene") {

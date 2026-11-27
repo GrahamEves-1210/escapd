@@ -21,6 +21,10 @@ import { GIVE_AT, Glint, LANDING, STAGE, Stage, activatable, tryKey, useLockedLi
 import { CastShadow, Felt, INK, Ink, useMaterials } from "./materials";
 import { ART, Sprite } from "./sprites";
 import type { MechanismProps } from "./types";
+import { keyedOpen } from "../affordance/fit";
+import { KeyInLock } from "../affordance/KeyInLock";
+import { KeyholeGlint } from "../affordance/Near";
+import { useShown } from "../shown";
 
 const TRAVEL = 72;
 /** How far a compartment's door swings open (degrees). */
@@ -32,6 +36,8 @@ export function Drawer({ target, state, onSet, busy, width, inside }: MechanismP
   const swing = target.variant === "compartment";
   const open = state.open === true;
   const locked = state.locked === true;
+  // Opened with a key (it started locked): the key stays in its lock, turned.
+  const keyIn = keyedOpen(useShown().objects.find((o) => target.kind === "object" && o.id === target.id), state);
   const { rattle, style: rattleStyle } = useRattle();
   const { markTried } = useLockedLine(locked);
 
@@ -139,9 +145,15 @@ export function Drawer({ target, state, onSet, busy, width, inside }: MechanismP
                 // The door's free edge: its thickness, catching the light as it swings toward you.
                 <Animated.View pointerEvents="none" style={[styles.edge, { height: frontH - 4, backgroundColor: EDGE, borderColor: INK }, lipStyle]} />
               ) : (
-                <View style={[styles.centre, locked ? styles.pullLow : null]} pointerEvents="none"><Sprite source={ART.pull} w={PULL.w} h={PULL.h} /></View>
+                <View style={[styles.centre, locked || keyIn ? styles.pullLow : null]} pointerEvents="none"><Sprite source={ART.pull} w={PULL.w} h={PULL.h} /></View>
               )}
-              {locked ? <View style={swing ? styles.plateDoor : styles.plateDrawer} pointerEvents="none"><Sprite source={ART.keyhole} w={KEYHOLE.w} h={KEYHOLE.h} /></View> : null}
+              {locked || keyIn ? (
+                <View style={[swing ? styles.plateDoor : styles.plateDrawer, { width: KEYHOLE.w, height: KEYHOLE.h }]} pointerEvents="none">
+                  <Sprite source={ART.keyhole} w={KEYHOLE.w} h={KEYHOLE.h} />
+                  {/* A key carried up to it: the keyhole catches a glint (any key: it fits keyholes). Its key in it, once opened. */}
+                  {locked ? <KeyholeGlint size={28} /> : <KeyInLock plate={KEYHOLE} left={swing} />}
+                </View>
+              ) : null}
               {/* Just pulled open: the light catches its front as it lands at the stop. */}
               {landed ? <Glint key={landed} delay={LANDING.delayMs + LANDING.inMs} radius={5} /> : null}
             </Animated.View>

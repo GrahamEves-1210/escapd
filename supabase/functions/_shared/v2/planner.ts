@@ -26,7 +26,7 @@ import { simulate, type SimReport } from "./simulate.ts";
 import { TRACE_SURFACES, traceSiteOk } from "./traces.ts";
 import { categoryOf, type InventoryObject, isPortableType, type ObjectCategory } from "./taxonomy.ts";
 import {
-  type AccuseOption, type CardDef, type CardLook, type Condition, type Effect, type FinaleDef, type ItemDef, type Mode, type MotifId, type ObjectDef, ORDER_RULES,
+  type AccuseOption, type CardDef, type CardLook, type Condition, type Effect, type FinaleDef, type ItemDef, type Mode, type MotifId, type MovedLook, type ObjectDef, ORDER_RULES,
   orderHolds, type OrderRule, type Rect, type RoomDefinitionV2, type RoomSecretV2, type Rule, type SlotKind, type SlotValue, type StateValue, type StepDef,
   TRACE_HANDS, TRACE_PATTERNS, TRACE_SIZES, type TraceKind, type TraceSpec, type Trigger,
 } from "./types.ts";
@@ -34,6 +34,8 @@ import { slotRefs, validateDefinition, wordClashes } from "./validate.ts";
 import { withShown } from "./shown.ts";
 import { dustInfo, dustSuspects, isDustable } from "./puzzles/prints.ts";
 import { hasSignalSource, signalFree, signalLock, signalWhy } from "./puzzles/signal.ts";
+import { peekContain, peekRolled } from "./puzzles/peek.ts";
+import { movedFind, movedRolled, movedWhy } from "./puzzles/moved.ts";
 import { tornReveal } from "./puzzles/torn.ts";
 
 export interface PlanOptions {
@@ -58,14 +60,14 @@ export interface PlanOptions {
  * impression in soap; a rotary telephone; a music box whose tune is a lock's order; a typewriter ribbon
  * with the last line typed; a pocket balance and three weights.
  */
-export const GADGETS = ["dial", "keys", "telephone", "tune", "ribbon", "balance", "signal", "prints", "torn"] as const;
+export const GADGETS = ["dial", "keys", "telephone", "tune", "ribbon", "balance", "signal", "prints", "torn", "peek", "moved"] as const;
 export type Gadget = typeof GADGETS[number];
 /**
  * THE SWITCHES. A gadget named here is one the app can play, and rooms planned from now on (on the
  * server and on the device) may use it. Empty until the app side of each is finished: add a name when
  * its mechanism or sheet plays in the app, and nothing else needs to change.
  */
-export const PLAYABLE: readonly Gadget[] = ["dial", "keys", "telephone", "balance", "tune", "ribbon", "signal", "prints", "torn"];
+export const PLAYABLE: readonly Gadget[] = ["dial", "keys", "telephone", "balance", "tune", "ribbon", "signal", "prints", "torn", "peek", "moved"];
 
 export type PlanFailure = "too_few_objects" | "no_exit" | "no_valid_plan";
 
@@ -143,6 +145,8 @@ interface Bound {
   initial: Record<string, StateValue>;
   /** What its lock takes, where the room sets it (a ring of this room's keys, four wheels for a tune). */
   submit?: ControlDomain;
+  /** The room's moved thing: how far from where it really stands it is shown (puzzles/moved.ts). */
+  moved?: MovedLook;
 }
 
 interface Want {
@@ -493,6 +497,7 @@ class Builder {
       case "weigh": return "The lock's order was hidden in three weights that look alike and are not.";
       case "dust": return `Whoever handled the ${l} left their fingers on it; powder shows what the eye can't.`;
       case "signal_reveal": return signalWhy(b?.variant, l, this.mode);
+      case "moved": return movedWhy(b?.variant, l, this.mode);
       case "finale": return this.mode === "noir" ? "Whoever locked the door left its combination in pieces around the room."
         : "The accusation is made here, and only the evidence decides it.";
       case "ordering": return "The presence lets go only when its offerings are made in the right order; each fragment remembers one part of it.";
@@ -532,7 +537,8 @@ class Builder {
   // ---- motif builders -------------------------------------------------------
   choose(options: Option[], budget: number, depth: number): string | null {
     // (A room given the music box or the balance reaches for the lock they open.)
-    const lean = (o: Option) => (o.motif === "contain_lock" && (this.tool === "tune" || this.tool === "weigh" || this.tool === "signal") ? 4 : 1);
+    // (And a room allowed a moved thing reaches for it: it is the room's own, and the best find there is.)
+    const lean = (o: Option) => (o.motif === "contain_lock" && (this.tool === "tune" || this.tool === "weigh" || this.tool === "signal") ? 4 : o.motif === "moved" ? 2.5 : 1);
     // What the player's last cases featured weighs less (a cipher wheel two cases running).
     const fresh = (o: Option) => this.recent.get(MOTIF_FEATURE[o.motif] as Featured) ?? 1;
     const key = (o: Option) => -Math.log(1 - this.rng()) / ((MOTIFS[o.motif as Exclude<MotifId, "finale">]?.weight[this.mode] || 1) * lean(o) * fresh(o));
@@ -583,6 +589,8 @@ class Builder {
       // A print dusted up and matched against three on file: whose it is says which number (puzzles/prints.ts).
       ...((this.tool === "dust" || (this.tool === "any" && this.allow.has("prints"))) && this.mode !== "paranormal"
         ? [{ motif: "dust" as const, min: 2, fixed: false, run: () => dustInfo(this, slots, budget, thread, depth) }] : []),
+      // A note under one of the room's own things, moved a little out of its place (puzzles/moved.ts).
+      ...(this.allow.has("moved") ? [{ motif: "moved" as const, min: 1, fixed: true, run: () => movedFind(this, this.note(slots), thread, (b) => this.give(this.note(slots), b as Bound)) }] : []),
       { motif: "split", min: 3, fixed: true, run: () => this.split(slots, thread) },
       ...(codable ? [{ motif: "decode" as const, min: 4, fixed: false, run: () => this.decode(slots, budget, thread, depth) }] : []),
     ], budget, depth);
@@ -595,6 +603,8 @@ class Builder {
       { motif: "contain_lock", min: 2, fixed: false, run: () => this.lockedContain({ item }, budget, thread, depth) },
       // Never a flashlight behind a clock face.
       ...(this.items.find((i) => i.id === item)?.kind === "tool" ? [] : [{ motif: "set_state" as const, min: 2, fixed: false, run: () => this.setState([], { item }, budget, thread, depth) }]),
+      // A key or a scrap under one of the room's own things, moved a little out of its place (puzzles/moved.ts).
+      ...(this.allow.has("moved") ? [{ motif: "moved" as const, min: 1, fixed: true, run: () => movedFind(this, { item }, thread, (b) => this.give({ item }, b as Bound)) }] : []),
     ], budget, depth + 1);
   }
 
@@ -613,6 +623,9 @@ class Builder {
   contain(payload: Payload, thread: number, optional = false): string | null {
     // A flashlight goes in a drawer or a cupboard, taped behind a frame, or under a cushion or a book; never under a mug or a pot.
     const bulky = "item" in payload && this.items.find((i) => i.id === payload.item)?.kind === "tool";
+    // The room's one peek, with its switch on: wedged in a gap only seen at an angle (puzzles/peek.ts).
+    const peek = peekContain(this, thread, optional, bulky, (b) => this.give(payload, b as Bound));
+    if (peek) return peek;
     const p = this.pickObject({
       trigger: "contain", thread, accept: (a) => CONTAINERS.includes(a),
       fits: bulky ? (b, a) => a !== "LiftUnder" || !SMALL_UNDER.includes(categoryOf(b.inv.type)) : undefined,
@@ -1349,7 +1362,7 @@ const STEP_TITLE: Record<MotifId, string> = {
   cross_reference: "Find the page", decode: "Decode it", tool_reveal: "Under the light", room_change: "Change the room",
   ordering: "Perform the ritual", contain_lock: "Open the lock", story_fragment: "A keepsake", finale: "The way out",
   warm_reveal: "Warm it", mirror_reveal: "In the mirror", rub_reveal: "Rub it over", lens_reveal: "Through the lens", fold_reveal: "Fold it",
-  tune_reveal: "Play it", ribbon_reveal: "Pull the ribbon", weigh: "Weigh them", signal_reveal: "Watch it", dust: "Dust for prints", torn_reveal: "Piece it together",
+  tune_reveal: "Play it", ribbon_reveal: "Pull the ribbon", weigh: "Weigh them", signal_reveal: "Watch it", dust: "Dust for prints", torn_reveal: "Piece it together", moved: "Put it back",
 };
 
 /**
@@ -1365,7 +1378,7 @@ export const TOOL_MOTIF: Record<Exclude<RevealTool, "none">, MotifId> = {
   tune: "tune_reveal", ribbon: "ribbon_reveal", weigh: "weigh", signal: "signal_reveal", dust: "dust", torn: "torn_reveal",
 };
 /** The reveals worked by hand on a sheet of their own (never the UV light). */
-const HANDS_ON: MotifId[] = ["warm_reveal", "mirror_reveal", "rub_reveal", "lens_reveal", "fold_reveal", "tune_reveal", "ribbon_reveal", "weigh", "signal_reveal", "dust", "torn_reveal"];
+const HANDS_ON: MotifId[] = ["warm_reveal", "mirror_reveal", "rub_reveal", "lens_reveal", "fold_reveal", "tune_reveal", "ribbon_reveal", "weigh", "signal_reveal", "dust", "torn_reveal", "moved"];
 
 /**
  * The room's one reveal tool, seeded by the room and flavoured by the mode: a noir office leans to the
@@ -1419,6 +1432,8 @@ export const FEATURED = [
   "signal",
   "dust",
   "torn",
+  "peek",
+  "moved",
 ] as const;
 export type Featured = typeof FEATURED[number];
 
@@ -1441,6 +1456,8 @@ export function featuredKinds(def: Pick_<RoomDefinitionV2, "objects" | "items" |
     if (o?.archetype === "Telephone") out.add("telephone");
     if (o?.archetype === "ClockHands") out.add("clock");
     if (o?.archetype === "TuningDial") out.add("radio");
+    if (o?.archetype === "Peek") out.add("peek");
+    if (o?.archetype === "Moved") out.add("moved");
   }
   // A lamp that only warmed a letter is the heat, not writing in the light.
   if (out.has("heat") && out.has("glow") && lamps === 1) out.delete("glow");
@@ -1466,7 +1483,7 @@ const TOOL_FEATURE: Record<RevealTool, Featured> = {
 };
 const MOTIF_FEATURE: Partial<Record<MotifId, Featured>> = {
   decode: "cipher", tool_reveal: "uv", room_change: "glow", warm_reveal: "heat", mirror_reveal: "mirror", rub_reveal: "rub", lens_reveal: "lens",
-  fold_reveal: "fold", tune_reveal: "tune", ribbon_reveal: "ribbon", weigh: "balance", split: "halves", dust: "dust", signal_reveal: "signal", torn_reveal: "torn",
+  fold_reveal: "fold", tune_reveal: "tune", ribbon_reveal: "ribbon", weigh: "balance", split: "halves", dust: "dust", signal_reveal: "signal", torn_reveal: "torn", moved: "moved",
 };
 /** Writing that comes up in light or heat: at most one of these per room. */
 const GLOW: MotifId[] = ["tool_reveal", "room_change", "warm_reveal"];
@@ -1570,6 +1587,10 @@ function buildCandidate(
   B.allow = gadgets;
   B.recent = recent;
   B.tool = glowFirst ? "any" : revealTool(pool.map((b) => b.inv), seededRandom(`${seed}:${mode}:tool`), gadgets, mode, recent);
+  // A gap only seen at an angle is one hiding place among many: only some rooms look for one (puzzles/peek.ts).
+  if (gadgets.has("peek") && !peekRolled(seededRandom(`${seed}:${mode}:peek`)(), recent)) B.allow = new Set([...gadgets].filter((g) => g !== "peek"));
+  // So is one of the room's own things moved out of its place: a surprise in some cases, never most (puzzles/moved.ts).
+  if (gadgets.has("moved") && !movedRolled(seededRandom(`${seed}:${mode}:moved`)(), recent)) B.allow = new Set([...B.allow].filter((g) => g !== "moved"));
   const voice = MODE_COPY[mode];
 
   // Mode skeleton: the finale's inputs become thread goals.
@@ -1819,6 +1840,7 @@ function buildCandidate(
       ...(b === exit ? { submit, exit: true } : v?.submit ? { submit: b.submit ?? v.submit } : {}),
       initial: { ...(v?.initial ?? {}), ...b.initial, ...(removable ? { taken: false } : {}) },
       ...(removable ? { removable: true } : {}),
+      ...(b.moved ? { moved: b.moved } : {}),
     };
   };
   // UV traces: marks on the photo, not objects of the room; drawn only under the UV beam.
@@ -1907,8 +1929,9 @@ function buildCandidate(
 export function analyzeInventory(inventory: InventoryObject[]): { usable: InventoryObject[]; exit: InventoryObject | null; interactive: number } {
   const usable = usableObjects(inventory);
   const exit = chooseExit(usable);
-  // (A thing that could only signal, a candle, carries no thread of its own: it counts as it always did.)
-  const interactive = usable.filter((o) => o !== exit && hostableArchetypes(o).some((h) => h.archetype !== "Door" && h.archetype !== "Signal")).length;
+  // (A thing that could only signal, a candle, carries no thread of its own: it counts as it always did. So does
+  // a sofa that could only be looked under: whether a room can be planned never hangs on a switch.)
+  const interactive = usable.filter((o) => o !== exit && hostableArchetypes(o).some((h) => h.archetype !== "Door" && h.archetype !== "Signal" && h.archetype !== "Peek" && h.archetype !== "Moved")).length;
   return { usable, exit, interactive };
 }
 

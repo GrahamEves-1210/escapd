@@ -47,6 +47,11 @@ export interface MechanismProps {
    * a drawer's, under a cloth. The others leave it to the inspection view.
    */
   inside?: ReactNode;
+  /**
+   * What lies `inside` was drawn out by hand (a peek's gap: dragged out rather than tapped): take it as a tap
+   * on it would (an item into the hand, a note read). Nothing while only the room's preview of it lies there.
+   */
+  onReach?: () => void;
 }
 
 /**

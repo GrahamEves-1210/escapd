@@ -10,6 +10,8 @@ import { FrameTilt } from "./FrameTilt";
 import { KeyRing } from "./KeyRing";
 import { LiftUnder } from "./LiftUnder";
 import { Light } from "./Light";
+import { Moved } from "./Moved";
+import { Peek } from "./Peek";
 import { Readable } from "./Readable";
 import { SafeDial } from "./SafeDial";
 import { Signal } from "./Signal";
@@ -46,6 +48,10 @@ export function Mechanism(props: MechanismProps) {
     case "Telephone": return <Telephone {...props} />;
     // Something in the room that signals a code once it's set going: a lamp, a candle, a crooked picture.
     case "Signal": return <Signal {...props} />;
+    // Something wedged in a gap only seen at an angle: tilt the phone (or drag the thing) to look along it.
+    case "Peek": return <Peek {...props} />;
+    // A thing somebody moved: put back in the room itself; here, only itself.
+    case "Moved": return <Moved {...props} />;
     case "Assemble":
     case null:
     default:

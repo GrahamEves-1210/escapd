@@ -43,6 +43,8 @@ import { tapMark } from "./useTapAway";
 import { useCardDef, useShown } from "./shown";
 import { photoOf, Snapshot } from "./journal/Snapshot";
 import { Thing, thingOf } from "./journal/Thing";
+import { CloseUpCue } from "./affordance/CloseUpCue";
+import { takes } from "./affordance/fit";
 
 export { capitalise };
 
@@ -94,9 +96,10 @@ export const GROW = { open: 380, close: 220, from: 0.3 } as const;
 /** How far the room dims behind the table (the mode's ground, at this opacity). */
 const DIM = 0.34;
 
-export const CONTAINER_KEYS = ["open", "lifted", "tilted", "panel", "on"] as const;
+export const CONTAINER_KEYS = ["open", "lifted", "tilted", "panel", "on", "seen"] as const;
 /** The mechanisms pulled open (mechanisms/kit usePull) with what they hold inside, under or behind them. */
-export const PULLS = ["Drawer", "LiftUnder", "FrameTilt"] as const;
+// (And a gap looked into at an angle, mechanisms/Peek: what is wedged there is in it all along.)
+export const PULLS = ["Drawer", "LiftUnder", "FrameTilt", "Peek"] as const;
 
 /** Open, lifted, tilted or its panel open: what's inside can be seen. Things with none of these always show theirs. */
 function showsInside(state: Record<string, StateValue>): boolean {
@@ -174,6 +177,9 @@ export function InspectView(props: InspectViewProps) {
   const worked = CONTAINER_KEYS.some((k) => state[k] === true);
   const nudge = useNudge(game, target, worked || busy || !mechanism);
   const [band, setBand] = useState({ width: 0, height: 0 });
+  // A tool carried up from the tray: the thing takes its light, or its powder if it's smooth (affordance/CloseUpCue).
+  const self = useShown().objects.find((o) => target.kind === "object" && o.id === target.id);
+  const dustable = !!self && takes("brush", self);
 
   // What it holds: tap a note to read it, an item to pick it up. A pulled thing lays it in its own inside
   // (and, by itself, lets it be picked up once most of it shows); any other mechanism, on a row above it.
@@ -269,7 +275,20 @@ export function InspectView(props: InspectViewProps) {
                 ritualChoices={ritualChoices}
                 width={width - 2 * ref.space.lg}
                 inside={laid ? <View style={styles.lying} pointerEvents="box-none" testID="v2-contents">{laid}</View> : undefined}
+                onReach={() => {
+                  // Drawn out of where it lay (a peek's gap): taken as a tap on it would take it.
+                  const c = inside.find((x) => !preview.includes(x));
+                  if (!c) return;
+                  if (c.kind === "card") {
+                    feedback.paper(false);
+                    setReading(c.card);
+                  } else {
+                    feedback.pickup();
+                    onPickUp(c.item.id);
+                  }
+                }}
               />
+              {target.kind === "object" ? <CloseUpCue w={band.width || width} h={band.height || V2.inspect.mechanismH} dustable={dustable} /> : null}
               {take}
               {nudge.show && nudge.move ? <Nudge move={nudge.move} width={band.width || width} height={band.height || V2.inspect.mechanismH} onDone={nudge.over} /> : null}
             </View>

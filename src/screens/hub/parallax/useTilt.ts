@@ -9,6 +9,9 @@
 //   web, or globalThis.__ESCAPD_TILT__(x, y) anywhere (null lets go).
 // Only while `enabled` (home in front, not under reduced motion) and the app
 // is active: otherwise nothing is subscribed and the layers glide back to rest.
+// `pointer: false` (the close-up's peek, play2/mechanisms/Peek): no stand-in on
+// the web, where a drag on the thing tilts it instead. The last hook mounted
+// takes the development pin, and gives it up when it goes.
 import { useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
 import { useSharedValue, withSpring, type SharedValue } from "react-native-reanimated";
@@ -25,7 +28,7 @@ type Pin = (x: number | null, y?: number) => void;
 const dev = globalThis as { __ESCAPD_TILT__?: Pin };
 const MS = 1000;
 
-export function useTilt(enabled: boolean): TiltValues {
+export function useTilt(enabled: boolean, { pointer = true }: { pointer?: boolean } = {}): TiltValues {
   const x = useSharedValue(0);
   const y = useSharedValue(0);
   const pinned = useRef<Tilt | null>(null);
@@ -45,8 +48,9 @@ export function useTilt(enabled: boolean): TiltValues {
       x.set(last.current.x);
       y.set(last.current.y);
     };
+    const pinner: Pin = (px, py = 0) => pin(px === null ? null : { x: px, y: py });
     if (__DEV__) {
-      dev.__ESCAPD_TILT__ = (px, py = 0) => pin(px === null ? null : { x: px, y: py });
+      dev.__ESCAPD_TILT__ = pinner;
       if (Platform.OS === "web" && typeof location !== "undefined" && !pinned.current) {
         const asked = parseTilt(new URLSearchParams(location.search).get("tilt"));
         if (asked) pin(asked);
@@ -55,15 +59,19 @@ export function useTilt(enabled: boolean): TiltValues {
     const rest = () => {
       if (!pinned.current) aim(NO_TILT);
     };
+    const unpin = () => {
+      if (__DEV__ && dev.__ESCAPD_TILT__ === pinner) delete dev.__ESCAPD_TILT__;
+    };
     if (!enabled) {
       rest();
-      return;
+      return unpin;
     }
 
     let stop = () => {};
     const start = () => {
       stop();
       if (Platform.OS === "web") {
+        if (!pointer) return;
         if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
         const move = (e: PointerEvent) => {
           if (!pinned.current) aim(pointerTilt(e.clientX, e.clientY, window.innerWidth, window.innerHeight));
@@ -115,8 +123,9 @@ export function useTilt(enabled: boolean): TiltValues {
       watch.remove();
       stop();
       rest();
+      unpin();
     };
-  }, [enabled, x, y]);
+  }, [enabled, pointer, x, y]);
 
   return { x, y };
 }

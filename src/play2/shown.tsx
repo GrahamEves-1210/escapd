@@ -57,7 +57,8 @@ export function ShownProvider({ value, children }: { value: RoomShown; children:
       if (p) out.push({ kind: "snapshot", crop: { source: p.source, cacheKey: p.cacheKey, box: snapshotBoxFor(t.frame) } });
     }
     for (const o of value.objects) {
-      if (o.archetype !== "LiftUnder") continue;
+      // (And a thing with a gap behind or under it, but a hung picture: that is shown as its print, mechanisms/Peek.)
+      if (o.archetype !== "LiftUnder" && !(o.archetype === "Peek" && o.variant !== "frame")) continue;
       const crop = cropOf(value, o.id);
       if (crop) out.push({ kind: "cutout", crop });
     }

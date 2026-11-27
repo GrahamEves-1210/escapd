@@ -16,7 +16,11 @@ export type ArchetypeId =
   // Something in the room that, set going, pulses a lock's code to be counted (puzzles/signal.ts).
   | "Signal"
   // A torn photograph's pieces and the print they make, held (puzzles/torn.ts): fitted together edge to edge.
-  | "Torn";
+  | "Torn"
+  // A gap only seen at an angle (puzzles/peek.ts): behind a hung picture, behind a shelf's books, under a sofa or a bed, down a cabinet's side.
+  | "Peek"
+  // One of the room's own things, moved a little out of its place over something (puzzles/moved.ts): put back.
+  | "Moved";
 
 /** A safe dial's face: engraved 0 to 39. */
 export const DIAL_SIZE = 40;
@@ -260,6 +264,32 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeSpec> = {
     // Held: a piece of a torn photograph, or the whole print once its pieces are joined (combine, edge by edge).
     variants: { piece: { hosts: null, controls: [], initial: {} }, print: { hosts: null, controls: [], initial: {} } },
     emits: ["card"], accepts: ["pieces"], overlays: [], holdsItems: false,
+  },
+  // Something wedged in a gap the player looks into by tilting the phone (puzzles/peek.ts). Set "seen" by the
+  // app once the gap has been looked into far enough. Planned only with its switch on; never a herring.
+  Peek: {
+    id: "Peek",
+    variants: {
+      frame: { hosts: { types: ["framed_picture", "mirror"], allFeatures: ["wall_mounted"] }, controls: [bool("seen")], initial: { seen: false } },
+      books: { hosts: { types: ["bookshelf"] }, controls: [bool("seen")], initial: { seen: false } },
+      under: { hosts: { types: ["sofa", "bed", "armchair"] }, controls: [bool("seen")], initial: { seen: false } },
+      side: { hosts: { types: ["dresser", "cabinet", "wardrobe", "sideboard", "filing_cabinet"] }, controls: [bool("seen")], initial: { seen: false } },
+    },
+    emits: ["item", "card"], accepts: ["bool"], overlays: [], holdsItems: true,
+  },
+  // Somebody moved it (puzzles/moved.ts): slid along what it stands on, or hung on the wrong nail, crooked,
+  // over something. Put back on its clean patch (`home`), what it covered is there. Bound only by the moved
+  // find (which of the room's things can be moved convincingly is moved.ts's to say); never a herring.
+  Moved: {
+    id: "Moved",
+    variants: {
+      stood: {
+        hosts: { types: ["vase", "candle", "trophy", "globe", "figurine", "alarm_clock", "bottle", "mug", "jar", "box", "basket", "plant_pot", "potted_plant", "book_stack", "desk_lamp", "framed_picture"] },
+        controls: [bool("home")], initial: { home: false },
+      },
+      hung: { hosts: { types: ["framed_picture", "poster", "mirror", "wall_clock", "calendar", "map"], allFeatures: ["wall_mounted"] }, controls: [bool("home")], initial: { home: false } },
+    },
+    emits: ["item", "card"], accepts: ["bool"], overlays: [], holdsItems: true,
   },
   Door: {
     id: "Door",

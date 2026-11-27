@@ -31,7 +31,7 @@ Deno.test("shown: what a container holds is exactly what opening it gives", () =
     const { definition: def, secret } = r;
     for (const o of def.objects.filter((x) => x.holds)) {
       held++;
-      const control = { Drawer: "open", LiftUnder: "lifted", FrameTilt: "tilted" }[o.archetype as string]!;
+      const control = { Drawer: "open", LiftUnder: "lifted", FrameTilt: "tilted", Peek: "seen", Moved: "home" }[o.archetype as string]!;
       assert(control && o.initial.locked !== true, `${o.id} ${o.archetype}`);
       const out = applyAction(def, secret, initialState(def), { type: "set_control", target: o.id, control, value: true });
       const items = out.result.effects.flatMap((e) => (e.do === "grant" ? [e.item] : []));

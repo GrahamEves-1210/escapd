@@ -36,10 +36,12 @@ const ROW = 44;
 const LEAD = 2;
 const GAP = ref.space.sm;
 
-function SymbolWheel({ index, symbols, value, onChange, width, disabled, done }: {
+function SymbolWheel({ index, symbols, value, onChange, width, disabled, done, slip = null }: {
   index: number; symbols: readonly string[]; value: number; onChange: (i: number) => void; width: number; disabled: boolean;
   /** Solved: held on its symbol, its window in the stamp's colour. */
   done: boolean;
+  /** A wrong try just now: at this many ms the drum slips back most of a notch and catches on its symbol again. */
+  slip?: number | null;
 }) {
   const theme = useModeTheme();
   const { reducedMotion } = useTheme();
@@ -65,6 +67,17 @@ function SymbolWheel({ index, symbols, value, onChange, width, disabled, done }:
     aim.current += d;
     pos.set(withTiming(aim.current, settle(reducedMotion)));
   }, [value, n, reducedMotion, pos, live]);
+
+  // Tried and wrong: the drums don't hold, each slipping back and catching where it was (never moving what was dialled).
+  useEffect(() => {
+    if (slip === null || reducedMotion) return;
+    pos.set(withDelay(slip, withSequence(
+      withTiming(value - 0.42, { duration: 90, easing: Easing.in(Easing.quad), reduceMotion: ReduceMotion.Never }),
+      withSpring(value, { mass: 0.5, damping: 9, stiffness: 360, reduceMotion: ReduceMotion.Never }),
+    )));
+    // Once, as it mounts after the try.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const passed = useCallback((rounded: number) => {
     aim.current = rounded;
@@ -181,7 +194,10 @@ export function WheelBank({ alphabet, count, width, busy, cooldown, done, submit
   }, [setValues, onChange]);
   // Just opened (the close-up mounts it afresh with the answer): the final click. The wheels seat one after
   // another, left to right, each with a detent, and the Open stamp comes down on the last.
-  const [gave] = useState(() => done && justGave(tryKey(keep)));
+  // Mounted just after a try that didn't open it: the drums slip back one after another and catch.
+  const [triedNow] = useState(() => justGave(tryKey(keep)));
+  const gave = triedNow && done;
+  const slipped = triedNow && !done;
   const feedback = useFeedback();
   const { reducedMotion } = useTheme();
   useEffect(() => {
@@ -202,7 +218,8 @@ export function WheelBank({ alphabet, count, width, busy, cooldown, done, submit
           <View key={i} style={styles.marked}>
             {marks ? <Text style={styles.mark} accessibilityLabel={`Wheel marked ${marks[i]}`}>{marks[i]}</Text> : null}
             <Seat at={gave && !reducedMotion ? CLICK.firstMs + i * CLICK.staggerMs : null}>
-              <SymbolWheel index={i} symbols={symbols} value={v} onChange={(s) => setAt(i, s)} width={wheelW} disabled={busy || done} done={done} />
+              <SymbolWheel index={i} symbols={symbols} value={v} onChange={(s) => setAt(i, s)} width={wheelW} disabled={busy || done} done={done}
+                slip={slipped ? SLIP.firstMs + i * SLIP.staggerMs : null} />
             </Seat>
           </View>
         ))}
@@ -261,6 +278,9 @@ const Drum = memo(function Drum({ w, mark }: { w: number; mark: string }) {
 const Housing = memo(function Housing() {
   return <NineSlice source={ART.lockBed} size={66} cap={22} />;
 });
+
+/** A wrong try: when the first drum slips, and how far apart the rest follow (ms). */
+export const SLIP = { firstMs: 40, staggerMs: 55 } as const;
 
 /** A lock's final click: when the first wheel seats, and how far apart the rest follow (ms). */
 export const CLICK = { firstMs: 60, staggerMs: 75, drop: 4 } as const;

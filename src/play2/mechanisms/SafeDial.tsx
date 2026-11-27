@@ -198,9 +198,14 @@ export function SafeDial({ target, state, onSubmit, onChange, busy, cooldown, wi
         )
         : LEVER.open);
     } else if (refused && !reducedMotion) {
-      // It didn't give: the lever shudders back up.
+      // It didn't give: the lever shudders back up, and the dial slips back most of a notch and catches.
       lever.set(withSequence(
         withTiming(LEVER.stiff + 3, { duration: 50 }), withTiming(2, { duration: 70 }), withTiming(5, { duration: 60 }), withTiming(0, { duration: 90 }),
+      ));
+      const at = theta.get();
+      theta.set(withSequence(
+        withTiming(at - step * 0.7, { duration: 90, easing: Easing.in(Easing.quad), reduceMotion: ReduceMotion.Never }),
+        withSpring(at, { mass: 0.5, damping: 9, stiffness: 360, reduceMotion: ReduceMotion.Never }),
       ));
     }
     // Once, as it mounts.

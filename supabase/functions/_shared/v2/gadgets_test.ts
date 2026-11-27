@@ -33,6 +33,8 @@ function used(r: Ok): Gadget[] {
   if (def.cards.some((c) => c.reveal === "dust")) out.add("prints");
   if (def.cards.some((c) => c.reveal === "signal")) out.add("signal");
   if (def.items.some((i) => i.archetype === "Torn")) out.add("torn");
+  if (def.objects.some((o) => o.archetype === "Peek")) out.add("peek");
+  if (def.objects.some((o) => o.archetype === "Moved")) out.add("moved");
   return [...out];
 }
 
